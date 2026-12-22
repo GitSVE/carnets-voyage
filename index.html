@@ -59,6 +59,8 @@ a.card:hover{border-color:var(--accent)}
 .tag{justify-self:start;font-size:12.5px;padding:1px 9px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
 .tag.encours{border-color:var(--accent);color:var(--accent)}
 .vide{color:var(--muted);font-size:15px}
+.alerte{border:1px solid var(--warn);border-radius:8px;padding:10px 14px;color:var(--warn);font-size:15px;margin:10px 0}
+.tag.alerte{padding:1px 9px;margin:0;font-size:12.5px}
 .rangee{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 </style>
 <main class="wrap" id="app"><p class="vide">Chargement…</p></main>
@@ -254,11 +256,13 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.9.2';
-const erreurs = (() => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return []; } })();
+const VERSION_APPLI = '0.9.3';
+const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
+const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
   if (e && typeof e === 'object') { if (e._notee) return; try { e._notee = true; } catch (x) {} }
   const message = [e?.name !== 'Error' && e?.name, typeof e?.code === 'string' && e.code, e?.message || (typeof e === 'object' ? '' : String(e))].filter(Boolean).join(' · ').slice(0, 300) || 'erreur';
+  const l = lireErreurs(); if (l) erreurs.splice(0, erreurs.length, ...l);   // une autre fenêtre a pu en noter
   const k = erreurs.findIndex(x => x.ou === ou && x.message === message && x.version === VERSION_APPLI);
   const x = k < 0 ? { version: VERSION_APPLI, ou, message, fois: 0, pile: String(e?.stack || '').slice(0, 600) } : erreurs.splice(k, 1)[0];
   x.fois++; x.le = new Date().toISOString();
@@ -329,7 +333,7 @@ function rendrePanne() {   // données illisibles : ne pas laisser croire que le
 function rendreAccueil() {
   document.title = 'Carnets de voyage';
   app.dataset.vue = 'accueil';
-  const vs = [...S.voyages.values()].sort((a, b) => (b.depart || '').localeCompare(a.depart || ''));
+  const vs = [...S.voyages.values()].filter(v => v.id !== S.suppression).sort((a, b) => (b.depart || '').localeCompare(a.depart || ''));
   if (!S.charge.v && !vs.length) { app.innerHTML = '<h1>Mes voyages</h1><p class="vide">Chargement…</p>'; return; }
   app.innerHTML = `
   <h1>Mes voyages</h1>
@@ -338,7 +342,7 @@ function rendreAccueil() {
   <div class="cards">${vs.map(v => `
     <a class="card" href="#v-${esc(v.id)}"><b>${esc(v.titre)}</b>
       <span class="d">${v.depart ? 'Départ ' + esc(jm(jour(v.depart, 0))) + '/' + esc(v.depart.slice(0, 4)) : 'Date à fixer'}</span>
-      <span class="tag ${v.statut === 'en cours' ? 'encours' : ''}">${esc(v.statut || 'en préparation')}</span></a>`).join('')}
+      <span class="tag ${v.restauration ? 'alerte' : v.statut === 'en cours' ? 'encours' : ''}">${v.restauration ? 'restauration non terminée' : esc(v.statut || 'en préparation')}</span></a>`).join('')}
     <button class="card" data-a="nouveau-voyage"><b>+ Nouveau voyage</b><span class="r">Titre et date de départ, puis les étapes.</span></button>
   </div>
   ${S.charge.v && !vs.length ? '<p class="vide">Aucun voyage pour l\'instant.</p>' : ''}
@@ -400,7 +404,7 @@ function majVoyage() {
   const L = liste();
   $('#vhead').innerHTML = `
     <h1>${esc(v.titre)}</h1>
-    <div class="stats">${v.depart ? `<span>Départ <b>${esc(jm(jour(v.depart, 0)))}</b></span>` : ''}${stats(L).map(s => `<span><b>${s[0]}</b> ${esc(s[1])}</span>`).join('')}</div>
+    <div class="stats">${v.depart ? `<span>Départ <b>${esc(jm(jour(v.depart, 0)))}</b></span>` : ''}${stats(L).map(s => `<span><b>${s[0]}</b> ${esc(s[1])}</span>`).join('')}</div>${v.restauration ? '<p class="alerte">Restauration non terminée : ce voyage peut mélanger l\'ancienne et la nouvelle version. Depuis l\'accueil, relancez-la avec le même fichier et choisissez « Écraser ».</p>' : ''}
     <div class="rangee">
       <button data-a="modif-voyage">Modifier le voyage</button>
       <button data-a="exporter">Exporter</button></div>`;
@@ -785,8 +789,8 @@ function dlgRegles() {
   });
 }
 function dlgDepense(id) {
-  const v = S.voyages.get(S.cur), liste = v.depenses || [], n = !id;
-  const d = liste.find(x => x.id === id) || { montant: '', devise: derniere.devise || v.devise, cat: derniere.cat || CATS[0], payeur: derniere.payeur, note: '' };
+  const v = S.voyages.get(S.cur), n = !id;
+  const d = (v.depenses || []).find(x => x.id === id) || { montant: '', devise: derniere.devise || v.devise, cat: derniere.cat || CATS[0], payeur: derniere.payeur, note: '' };
   ouvrir(`<h3>${n ? 'Nouvelle dépense' : 'Modifier la dépense'}</h3>
     <div class="cols"><label>Montant<input name="montant" required inputmode="decimal" value="${d.montant === '' ? '' : String(d.montant).replace('.', ',')}" ${n ? 'autofocus' : ''}></label>
       <label>Devise<select name="devise"><option value="${esc(v.devise)}" ${d.devise !== 'EUR' ? 'selected' : ''}>${esc(v.devise)}</option><option value="EUR" ${d.devise === 'EUR' ? 'selected' : ''}>€</option></select></label></div>
@@ -795,23 +799,42 @@ function dlgDepense(id) {
     <label>Note (facultatif)<input name="note" value="${esc(d.note || '')}"></label>
     <div class="btns">${n ? '' : '<button value="suppr" class="danger gauche" formnovalidate>Supprimer</button>'}<button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
   async (b, f) => {
-    if (b === 'suppr') { dlg.close(); if (await confirmer('Supprimer cette dépense ?')) await ecrire(() => refV(v.id).update({ depenses: liste.filter(x => x.id !== id) }), 'Dépense supprimée'); return false; }
+    if (b === 'suppr') { dlg.close(); if (await confirmer('Supprimer cette dépense ?')) await ecrire(() => modifier(cheV(v.id), x => ({ depenses: (x.depenses || []).filter(y => y.id !== id) })), 'Dépense supprimée'); return false; }
     const m = Number(String(f.get('montant')).trim().replace(/\s/g, '').replace(',', '.'));
     if (!(m > 0)) { toast('Montant invalide'); return false; }
     const x = { id: id || rid(), montant: m, devise: f.get('devise') === 'EUR' ? 'EUR' : 'LOC', cat: f.get('cat'), payeur: Number(f.get('payeur')) || 0, note: (f.get('note') || '').trim(), cree: d.cree || Date.now() };
     derniere = { devise: x.devise === 'EUR' ? 'EUR' : v.devise, payeur: x.payeur, cat: x.cat };
-    await ecrire(() => refV(v.id).update({ depenses: n ? [...liste, x] : liste.map(y => y.id === id ? x : y) }), n ? 'Dépense ajoutée' : 'Dépense enregistrée');
+    await ecrire(() => modifier(cheV(v.id), y => ({ depenses: poserDans(y.depenses, x) })), n ? 'Dépense ajoutée' : 'Dépense enregistrée');
   });
 }
 
 /* ---------- données ---------- */
 const refV = id => db.doc('voyages/' + id), refE = (v, e) => db.doc('voyages/' + v + '/etapes/' + e);
-async function ecrire(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { noterErreur('enregistrement', e); toast(e?.code === 'quota_exceeded' ? 'Stockage plein : supprimez des voyages.' : 'Enregistrement impossible : ' + (e?.message || 'erreur')); throw e; } }
+/* Deux fenêtres peuvent être ouvertes en même temps. Une liste (dépenses, activités, traces, textes du carnet) n'est donc jamais
+   réécrite depuis ce qui est affiché : f reçoit l'élément tel qu'il est enregistré à cet instant, et rend les champs à changer. */
+const cheV = id => 'voyages/' + id, cheE = (v, e) => 'voyages/' + v + '/etapes/' + e;
+async function lireDoc(chemin) {   // dernière version enregistrée, ou null
+  if (BUREAU) { const x = await db.doc(chemin).get(); return x.exists ? x.data() : null; }
+  const k = chemin.lastIndexOf('/');
+  return (await db.collection(chemin.slice(0, k)).get()).docs.find(d => d.id === chemin.slice(k + 1))?.data() || null;   // première ouverture après une mise à jour : local-db.js peut encore être l'ancien
+}
+let tout = null, modifs = Promise.resolve();   // tout : plusieurs écritures en une seule opération (téléphone ; voir local-db.js)
+function modifier(chemin, f) {
+  if (tout) return tout([[chemin, f]]);       // téléphone : lecture et écriture ensemble
+  const p = modifs.then(async () => {         // PC : une modification à la fois, relue juste avant
+    const x = await lireDoc(chemin); if (!x) { const e = new Error('Élément introuvable'); e.code = 'not_found'; throw e; }
+    await db.doc(chemin).update(f(x));
+  });
+  modifs = p.catch(() => {}); return p;
+}
+const poserDans = (liste, x) => (liste || []).some(y => y.id === x.id) ? liste.map(y => y.id === x.id ? x : y) : [...(liste || []), x];   // ajoute x, ou le remplace s'il y est déjà
+const raison = e => ({ quota_exceeded: 'stockage plein', not_found: 'élément supprimé entre-temps', unavailable: 'pas de réponse du réseau', resource_exhausted: 'trop de demandes à la fois' })[e?.code] || e?.message || 'erreur';
+async function ecrire(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { noterErreur('enregistrement', e); toast(e?.code === 'quota_exceeded' ? 'Stockage plein : supprimez des voyages.' : 'Enregistrement impossible : ' + raison(e)); throw e; } }
 
 /* carnet : le texte est enregistré pendant la frappe (après une pause, au plus tard toutes les 5 s),
    en quittant le champ et quand l'appli passe en arrière-plan */
 const PAUSE = BUREAU ? 1500 : 800;
-const aEcrire = new Map();        // « voyage/étape » -> { v, e, maj } : champs saisis, pas encore confirmés par le stockage
+const aEcrire = new Map();        // « voyage/étape » -> { v, e, champs, avant } : textes saisis, pas encore confirmés par le stockage, et ce qu'ils remplacent
 const champsSaisis = new Map();   // « étape/champ » -> dernier texte tapé
 let minuterie = 0, debutSaisie = 0, ecriture = null;
 function noterSaisie(t) {
@@ -819,41 +842,70 @@ function noterSaisie(t) {
   debutSaisie = debutSaisie || Date.now();
   clearTimeout(minuterie); minuterie = setTimeout(() => enregistrerSaisie().catch(() => {}), Math.max(0, Math.min(PAUSE, debutSaisie + 5000 - Date.now())));
 }
+const lireChamp = (e, k) => (k === 'h' ? e.hebergement : k === 'd' ? e.depart : (e.jours || [])[Number(k.slice(1))]) || '';   // h : hébergement, d : jour du départ, j0, j1… : chaque jour
+function avecSaisie(e, champs) {   // champs de l'étape à changer pour y reporter les textes tapés ; les autres jours restent tels quels
+  const maj = {};
+  Object.entries(champs || {}).forEach(([k, val]) => {
+    if (k === 'h') maj.hebergement = val; else if (k === 'd') maj.depart = val;
+    else { const i = Number(k.slice(1)), jours = maj.jours ||= [...(e.jours || [])]; while (jours.length <= i) jours.push(''); jours[i] = val; }
+  });
+  return maj;
+}
+function rafraichirChamps() {   // pendant une saisie, l'écran n'est pas redessiné : les textes enregistrés dans une autre fenêtre sont reportés champ par champ
+  document.querySelectorAll('#carnet textarea[data-e]').forEach(t => {
+    const { e: id, k } = t.dataset, e = S.etapes.find(x => x.id === id); if (!e || champsSaisis.has(id + '/' + k)) return;
+    const val = lireChamp(e, k), ici = t === document.activeElement, p = t.selectionStart;
+    if (t.value !== val) { t.value = val; if (ici) t.setSelectionRange(p, p); }
+  });
+}
 function enregistrerSaisie() {   // sans attendre ; la promesse est tenue quand tout est écrit
   clearTimeout(minuterie); debutSaisie = 0;
   champsSaisis.forEach(({ id, k, val }) => {
-    const e = S.etapes.find(x => x.id === id), maj = {}; if (!e) return;
-    if (k === 'h') { if ((e.hebergement || '') !== val) maj.hebergement = val; }
-    else if (k === 'd') { if ((e.depart || '') !== val) maj.depart = val; }
-    else { const i = Number(k.slice(1)), arr = [...(e.jours || [])]; while (arr.length <= i) arr.push(''); if (arr[i] !== val) { arr[i] = val; maj.jours = arr; } }
-    if (!Object.keys(maj).length) return;
-    Object.assign(e, maj);
-    const cle = S.cur + '/' + id; aEcrire.set(cle, { v: S.cur, e: id, maj: { ...aEcrire.get(cle)?.maj, ...maj } });
+    const e = S.etapes.find(x => x.id === id), a = e && lireChamp(e, k); if (!e || a === val) return;
+    Object.assign(e, avecSaisie(e, { [k]: val }));
+    const cle = S.cur + '/' + id, x = aEcrire.get(cle); aEcrire.set(cle, { v: S.cur, e: id, champs: { ...x?.champs, [k]: val }, avant: { [k]: a, ...x?.avant } });
   });
-  champsSaisis.clear();
+  champsSaisis.clear(); garderSaisie();
   if (!ecriture && aEcrire.size) ecriture = ecrireSaisie().finally(() => { ecriture = null; });
   return ecriture || Promise.resolve();
 }
+/* filet : un texte pas encore confirmé est aussi noté dans le navigateur, d'un coup, même si la fenêtre se ferme à cet instant ; il est repris à l'ouverture suivante */
+const SAISIE = 'carnets-saisie-', maSaisie = SAISIE + rid();
+function garderSaisie() { try { if (aEcrire.size) localStorage.setItem(maSaisie, JSON.stringify([...aEcrire.values()])); else localStorage.removeItem(maSaisie); } catch (e) {} }
+async function reprendreSaisie() {
+  let cles = []; try { cles = Object.keys(localStorage).filter(k => k.startsWith(SAISIE) && k !== maSaisie); } catch (e) {}
+  for (const cle of cles) {
+    let l = []; try { l = JSON.parse(localStorage.getItem(cle)) || []; } catch (e) {}
+    try {
+      for (const { v, e, champs, avant } of l) await modifier(cheE(v, e), x => avecSaisie(x, Object.fromEntries(Object.entries(champs).map(([k, val]) => {
+        const a = lireChamp(x, k);   // le texte enregistré a pu changer depuis, dans une autre fenêtre : dans ce cas, garder les deux
+        return [k, a === avant[k] || val.includes(a) ? val : a.includes(val) ? a : a + '\n' + val];
+      })))).catch(err => { if (err?.code !== 'not_found') throw err; });
+      localStorage.removeItem(cle);
+    } catch (e) { noterErreur('texte non repris', e); }   // nouvel essai à la prochaine ouverture
+  }
+}
 async function ecrireSaisie() {   // une écriture à la fois ; si elle échoue, le texte reste en attente et sera retenté
   while (aEcrire.size) {
-    const [cle, { v, e, maj }] = aEcrire.entries().next().value, envoi = { ...maj };
-    try { await ecrire(() => refE(v, e).update(envoi)); }
+    const [cle, { v, e, champs }] = aEcrire.entries().next().value, envoi = { ...champs };
+    try { await ecrire(() => modifier(cheE(v, e), x => avecSaisie(x, envoi))); }
     catch (err) {
-      if (S.cur === v && !S.etapes.some(x => x.id === e)) { aEcrire.delete(cle); continue; }   // étape supprimée entre-temps
+      if (err?.code === 'not_found' || (S.cur === v && !S.etapes.some(x => x.id === e))) { aEcrire.delete(cle); garderSaisie(); continue; }   // étape supprimée entre-temps
       clearTimeout(minuterie); minuterie = setTimeout(() => enregistrerSaisie().catch(() => {}), 15000);
       throw err;
     }
-    const reste = aEcrire.get(cle).maj;
-    Object.keys(envoi).forEach(c => { if (reste[c] === envoi[c]) delete reste[c]; });   // ce qui a été retapé pendant l'écriture reste à écrire
-    if (!Object.keys(reste).length) aEcrire.delete(cle);
+    const x = aEcrire.get(cle);
+    Object.keys(envoi).forEach(c => { if (x.champs[c] === envoi[c]) { delete x.champs[c]; delete x.avant[c]; } else x.avant[c] = envoi[c]; });   // ce qui a été retapé pendant l'écriture reste à écrire
+    if (!Object.keys(x.champs).length) aEcrire.delete(cle);
+    garderSaisie();
   }
 }
 
 function ecouterEtapes(id) {
   S.etapes = [];
   unsubEtapes = db.collection('voyages/' + id + '/etapes').orderBy('ordre').onSnapshot(s => {
-    S.etapes = s.docs.map(d => ({ id: d.id, ...d.data(), ...aEcrire.get(id + '/' + d.id)?.maj, statut: 'prevu' }));   // la saisie en attente prime
-    if (S.cur === id) { if (occupe()) enAttente = true; else majVoyage(); }
+    S.etapes = s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, ...avecSaisie(x, aEcrire.get(id + '/' + d.id)?.champs), statut: 'prevu' }; });   // la saisie en attente prime
+    if (S.cur === id) { if (occupe()) { enAttente = true; rafraichirChamps(); } else majVoyage(); }
   }, e => { noterErreur('étapes', e); toast('Étapes inaccessibles : ' + e.message); });
   S.docs = [];
   unsubDocs = db.collection('voyages/' + id + '/docs').orderBy('cree').onSnapshot(s => {
@@ -882,12 +934,18 @@ function lancerRaccourci() {
 async function demarrer() {
   try { db = await claude.use('db'); } catch (e) { db = null; noterErreur('stockage', e); }
   if (!db) { S.panne = true; rendrePanne(); return; }
+  tout = !BUREAU && db.tout || null;   // absent aussi à la première ouverture après une mise à jour, quand local-db.js est encore l'ancien
+  reprendreSaisie();
   const t = setTimeout(() => { etat.textContent = 'Données pas encore joignables…'; }, 10000);
   db.collection('voyages').onSnapshot(s => {
     S.voyages = new Map(s.docs.map(d => { const v = { id: d.id, ...d.data() }; if (Array.isArray(v.depenses)) v.depenses = v.depenses.map(x => ({ ...x, cat: normCat(x.cat) })); return [d.id, v]; }));
     if (!s.metadata.fromCache) { S.charge.v = true; clearTimeout(t); etat.textContent = ''; }
     if (S.charge.v && raccourci) { raccourci = false; if (lancerRaccourci()) return; }
-    if (S.cur && app.dataset.vue?.startsWith(S.cur)) { if (!occupe()) majVoyage(); } else rendre();
+    if (S.cur && !s.metadata.fromCache && !S.voyages.has(S.cur)) {   // voyage supprimé, ici ou dans une autre fenêtre
+      if (S.suppression !== S.cur) toast('Ce voyage a été supprimé dans une autre fenêtre.');
+      location.hash = ''; return;
+    }
+    if (S.cur && app.dataset.vue?.startsWith(S.cur)) { if (occupe()) enAttente = true; else majVoyage(); } else rendre();
   }, e => { clearTimeout(t); noterErreur('voyages', e); etat.textContent = 'Erreur de données : ' + e.message; });
   claude.use('sample').then(f => { sample = f; });
   claude.use('assets').then(a => { assets = a; if (S.onglet === 'docs') majDocs(); });
@@ -948,12 +1006,18 @@ async function supprimerVoyage(id) {
   const v = S.voyages.get(id);
   if (!await confirmer(`Supprimer « ${v.titre} », ses étapes et son carnet ?`)) return;
   try {
-    const s = await db.collection('voyages/' + id + '/etapes').get();
-    for (const d of s.docs) await refE(id, d.id).delete();
-    await supprimerDocsVoyage(id);
-    await refV(id).delete();
+    S.suppression = id;
+    const c = 'voyages/' + id, se = await db.collection(c + '/etapes').get(), sd = await db.collection(c + '/docs').get();
+    if (tout) await tout([[c], ...se.docs.map(d => [c + '/etapes/' + d.id]), ...sd.docs.map(d => [c + '/docs/' + d.id])], sd.docs.map(d => d.data().asset).filter(Boolean).map(a => [a]));
+    else {   // PC : élément par élément, après avoir quitté la page ; le voyage en dernier, pour pouvoir relancer une suppression interrompue
+      location.hash = ''; etat.textContent = 'Suppression en cours…';
+      for (const d of se.docs) await insister(() => refE(id, d.id).delete());
+      for (const d of sd.docs) { try { await assets?.delete(d.data().asset); } catch (e) {} await insister(() => db.doc(c + '/docs/' + d.id).delete()); }
+      await insister(() => refV(id).delete());
+    }
     location.hash = ''; toast('Voyage supprimé');
-  } catch (e) { noterErreur('suppression', e); toast('Suppression incomplète : ' + (e?.message || 'erreur')); }
+  } catch (e) { noterErreur('suppression', e); toast('Suppression incomplète : ' + raison(e)); }
+  finally { S.suppression = null; etat.textContent = ''; if (!S.cur) rendre(); }
 }
 
 let brouillon = null, nomPlacer = '';
@@ -981,7 +1045,7 @@ function dlgEtape(e) {
     const d = { nom: (f.get('nom') || '').trim(), transit: f.get('transit') === 'on', lat: num(f.get('lat')), lon: num(f.get('lon')), nuits: Math.max(0, parseInt(f.get('nuits')) || 0), arrivee: f.get('arrivee'), quoi: (f.get('quoi') || '').trim(), etiquette: f.get('etiquette') };
     if (b === 'placer') { brouillon = { ...e, ...d }; dlg.close(); debutPlacement(brouillon.nom, ll => { if (ll) { brouillon.lat = +ll.lat.toFixed(5); brouillon.lon = +ll.lng.toFixed(5); } const x = brouillon; brouillon = null; dlgEtape(x); }); return false; }
     if (b === 'trouver') { trouver(d.nom); return false; }
-    if (b && b.startsWith('gpx-suppr-')) { await supprimerGpx(e.id, Number(b.slice(10))); return false; }
+    if (b && b.startsWith('gpx-suppr-')) { await supprimerGpx(e.id, b.slice(10)); return false; }
     if (b === 'suppr') {
       dlg.close();
       if (await confirmer(`Supprimer l'étape « ${e.nom} » ?`)) await ecrire(() => refE(S.cur, e.id).delete(), 'Étape supprimée');
@@ -1049,7 +1113,10 @@ async function deplacer(id, sens) {
   const a = L[k], b = L[j];
   let oa = a.ordre, ob = b.ordre;
   if (oa === ob) { oa = k + 1; ob = j + 1; }
-  await ecrire(async () => { await refE(S.cur, a.id).update({ ordre: ob }); await refE(S.cur, b.id).update({ ordre: oa }); });
+  await ecrire(async () => {
+    if (tout) return tout([[cheE(S.cur, a.id), () => ({ ordre: ob })], [cheE(S.cur, b.id), () => ({ ordre: oa })]]);
+    await refE(S.cur, a.id).update({ ordre: ob }); await refE(S.cur, b.id).update({ ordre: oa });
+  });
 }
 
 
@@ -1117,17 +1184,15 @@ function blocActivites(e) {
     <button type="button" class="ajout" data-a="act-ajout" data-id="${esc(e.id)}">+ Activité</button></div>`;
 }
 async function majActivite(eid, aid, f) {
-  const e = S.etapes.find(x => x.id === eid); if (!e) return;
-  const A = (e.activites || []).map(a => a.id === aid ? f(a) : a).filter(Boolean);
-  await ecrire(() => refE(S.cur, eid).update({ activites: A }));
+  await ecrire(() => modifier(cheE(S.cur, eid), e => ({ activites: (e.activites || []).map(a => a.id === aid ? f(a) : a).filter(Boolean) })));
 }
 async function deplacerActivite(eid, aid, sens) {
-  const e = S.etapes.find(x => x.id === eid); if (!e) return;
-  const A = [...(e.activites || [])], k = A.findIndex(a => a.id === aid); if (k < 0) return;
-  const memes = A.map((a, i) => [a, i]).filter(([a]) => a.j === A[k].j), p = memes.findIndex(([, i]) => i === k), q = memes[p + sens];
-  if (!q) return;
-  [A[k], A[q[1]]] = [A[q[1]], A[k]];
-  await ecrire(() => refE(S.cur, eid).update({ activites: A }));
+  await ecrire(() => modifier(cheE(S.cur, eid), e => {
+    const A = [...(e.activites || [])], k = A.findIndex(a => a.id === aid);
+    const memes = A.map((a, i) => [a, i]).filter(([a]) => a.j === A[k]?.j), p = memes.findIndex(([, i]) => i === k), q = memes[p + sens];
+    if (k >= 0 && q) [A[k], A[q[1]]] = [A[q[1]], A[k]];
+    return { activites: A };
+  }));
 }
 let brouillonAct = null, resGeo = [];
 function dlgActivite(eid, aid, reprise) {
@@ -1153,11 +1218,8 @@ function dlgActivite(eid, aid, reprise) {
     if (b && b.startsWith('res-')) { const r = resGeo[Number(b.slice(4))]; if (r) dlgActivite(eid, aid, { ...lu, lat: +r.lat.toFixed(5), lon: +r.lon.toFixed(5) }); return false; }
     if (b === 'suppr') { dlg.close(); if (await confirmer(`Supprimer l'activité « ${a.nom} » ?`)) await majActivite(eid, a.id, () => null); return false; }
     if (!lu.nom) return false;
-    const cur = S.etapes.find(x => x.id === eid); if (!cur) return;
-    const A = [...(cur.activites || [])], k = A.findIndex(x => x.id === a.id);
-    if (k >= 0) A[k] = lu; else A.push(lu);
     S.ouvAct.add(eid);
-    await ecrire(() => refE(S.cur, eid).update({ activites: A }), n ? 'Activité ajoutée' : 'Activité enregistrée');
+    await ecrire(() => modifier(cheE(S.cur, eid), x => ({ activites: poserDans(x.activites, lu) })), n ? 'Activité ajoutée' : 'Activité enregistrée');
   });
 }
 async function chercherActivite(nom, e) {
@@ -1207,7 +1269,7 @@ Réponds uniquement par un objet JSON : {"lat": nombre, "lon": nombre, "lieu": "
 /* ---------- traces GPX ---------- */
 function listeGpx(e) {
   const T = e.traces || [];
-  return T.map((t, k) => `<div><span>${esc(t.nom || 'Trace ' + (k + 1))} · ${t.pts?.length || 0} points</span><button value="gpx-suppr-${k}" class="danger" formnovalidate>Retirer</button></div>`).join('') || '<span class="vide" style="font-size:13px">Aucune trace.</span>';
+  return T.map((t, k) => `<div><span>${esc(t.nom || 'Trace ' + (k + 1))} · ${t.pts?.length || 0} points</span><button value="gpx-suppr-${esc(t.id ?? k)}" class="danger" formnovalidate>Retirer</button></div>`).join('') || '<span class="vide" style="font-size:13px">Aucune trace.</span>';
 }
 function simplifier(pts, max) {   // Douglas-Peucker, tolérance croissante jusqu'à max points
   if (pts.length <= max) return pts;
@@ -1245,14 +1307,13 @@ async function importerGpx(eid, file) {
   try { T = lireGpx(await file.text()); } catch (err) { noterErreur('trace GPX', err); return toast('Import impossible : ' + err.message); }
   if (!T.length) return toast('Aucune trace trouvée dans ce fichier');
   T.forEach(t => { if (!t.nom) t.nom = file.name.replace(/\.gpx$/i, ''); });
-  const traces = [...(e.traces || []), ...T];
-  await ecrire(() => refE(S.cur, eid).update({ traces }), pl(T.length, 'trace') + ' importée' + (T.length > 1 ? 's' : ''));
+  let traces = [];
+  await ecrire(() => modifier(cheE(S.cur, eid), x => ({ traces: traces = [...(x.traces || []), ...T] })), pl(T.length, 'trace') + ' importée' + (T.length > 1 ? 's' : ''));
   const l = $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
 }
-async function supprimerGpx(eid, k) {
-  const e = S.etapes.find(x => x.id === eid); if (!e) return;
-  const traces = (e.traces || []).filter((_, i) => i !== k);
-  await ecrire(() => refE(S.cur, eid).update({ traces }), 'Trace retirée');
+async function supprimerGpx(eid, id) {   // id de la trace (ou son rang, si elle n'en a pas)
+  let traces = [];
+  await ecrire(() => modifier(cheE(S.cur, eid), x => ({ traces: traces = (x.traces || []).filter((t, i) => String(t.id ?? i) !== id) })), 'Trace retirée');
   const l = $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
 }
 async function exportGPX() {
@@ -1381,11 +1442,6 @@ async function supprimerDoc(id) {
   try { await assets?.delete(d.asset); } catch (e) {}
   await ecrire(() => db.doc('voyages/' + S.cur + '/docs/' + id).delete(), 'Document supprimé');
 }
-async function supprimerDocsVoyage(vid) {
-  const s = await db.collection('voyages/' + vid + '/docs').get();
-  for (const d of s.docs) { try { await assets?.delete(d.data().asset); } catch (e) {} await db.doc('voyages/' + vid + '/docs/' + d.id).delete(); }
-}
-
 function dlgJournal() {
   const texte = erreurs.map(e => `${new Date(e.le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · v${e.version} · ${e.ou}${e.fois > 1 ? ` (${e.fois} fois)` : ''}\n${e.message}\n${e.pile || ''}`).join('\n\n');
   ouvrir(`<h3>Journal des erreurs</h3><p style="margin:0;font-size:14px;color:var(--muted)">À copier et à envoyer à Claude si quelque chose ne marche pas. Il est aussi joint à la sauvegarde complète.</p>
@@ -1428,52 +1484,151 @@ const idOk = s => typeof s === 'string' && /^[A-Za-z0-9_.~:@+-]{1,100}$/.test(s)
 async function restaurer(file) {
   let j; try { j = JSON.parse(await file.text()); } catch (e) { return toast('Fichier illisible'); }
   if (j?.app !== 'carnets-de-voyage' || !Array.isArray(j.voyages)) return toast('Ce fichier n\'est pas une sauvegarde de l\'app');
-  const V = j.voyages.filter(v => idOk(v.id));
-  if (!V.length) return toast('Aucun voyage dans ce fichier');
-  const resume = async v => {
-    const loc = S.voyages.get(v.id); if (!loc) return null;
+  const V = controler(j.voyages), perdus = j.voyages.length - V.length;
+  if (!V.length) return toast(perdus ? 'Fichier abîmé : aucun voyage lisible' : 'Aucun voyage dans ce fichier');
+  const resume = async ({ id }) => {
+    const v = { id }, loc = S.voyages.get(id); if (!loc) return null;
     const [se, sd] = await Promise.all([db.collection('voyages/' + v.id + '/etapes').get(), db.collection('voyages/' + v.id + '/docs').get()]);
     const act = se.docs.reduce((n, d) => n + (d.data().activites || []).length, 0);
     return `${loc.titre} · ${pl(se.size, 'étape')}, ${pl(act, 'activité')}, ${pl((loc.depenses || []).length, 'dépense')}, ${pl(sd.size, 'document')}`;
   };
-  const decrit = v => `${pl((v.etapes || []).length, 'étape')}, ${pl((v.etapes || []).reduce((n, e) => n + (e.activites || []).length, 0), 'activité')}, ${pl((v.depenses || []).length, 'dépense')}, ${pl((v.docs || []).length, 'document')}`;
+  const decrit = ({ v, etapes, docs }) => `${pl(etapes.length, 'étape')}, ${pl(etapes.reduce((n, e) => n + (e.activites || []).length, 0), 'activité')}, ${pl((v.depenses || []).length, 'dépense')}, ${pl(docs.length, 'document')}`;
+  const abime = ({ rejets }) => Object.keys(rejets).length ? `<div class="s" style="color:var(--warn)">Illisible dans ce fichier, donc non restauré : ${Object.entries(rejets).map(([m, n]) => esc(pl(n, m))).join(', ')}.</div>` : '';
   const locaux = await Promise.all(V.map(resume));
   ouvrir(`<h3>Restaurer une sauvegarde</h3>
     <p style="margin:0;font-size:14px;color:var(--muted)">Sauvegarde du ${esc(j.le || '?')}. Les voyages de l'appli qui ne sont pas dans le fichier ne sont jamais touchés.</p>
-    <div class="imp" style="display:grid;gap:10px">${V.map((v, k) => `<fieldset><legend>${esc(v.titre || 'Voyage')}</legend>
-      <div class="s">Dans le fichier : ${esc(decrit(v))}</div>
+    ${perdus ? `<p class="alerte" style="margin:0">Fichier abîmé : ${pl(perdus, 'voyage')} illisible${perdus > 1 ? 's' : ''}.</p>` : ''}
+    <div class="imp" style="display:grid;gap:10px">${V.map((v, k) => `<fieldset><legend>${esc(v.v.titre)}</legend>
+      <div class="s">Dans le fichier : ${esc(decrit(v))}</div>${abime(v)}
       ${locaux[k] ? `<div class="s">Déjà dans l'appli : ${esc(locaux[k])}</div>
         <div class="ch"><label><input type="radio" name="c${k}" value="ignorer" checked> Ignorer (garder celui de l'appli)</label><label><input type="radio" name="c${k}" value="ecraser"> Écraser avec celui du fichier</label></div>`
       : `<div class="ch"><label><input type="checkbox" name="c${k}" value="ajouter" checked> Ajouter ce nouveau voyage</label></div>`}</fieldset>`).join('')}</div>
     <div class="btns"><button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Restaurer</button></div>`,
   async (b, f) => {
-    const choix = V.map((v, k) => [v, f.get('c' + k)]).filter(([, c]) => c === 'ecraser' || c === 'ajouter');
+    const choix = V.filter((v, k) => ['ecraser', 'ajouter'].includes(f.get('c' + k)));
     dlg.close();
     if (!choix.length) return toast('Rien à restaurer');
-    let docsPerdus = 0;
+    if (S.restaure) return toast('Une restauration est déjà en cours.');
+    toast('Restauration en cours…'); etat.textContent = 'Restauration en cours…'; S.restaure = true; await souffler(30);
+    const suivi = { entamee: false };
     try {
-      for (const [{ etapes = [], docs = [], id, ...v }, c] of choix) {
-        if (c === 'ecraser') {
-          const s = await db.collection('voyages/' + id + '/etapes').get();
-          for (const d of s.docs) await refE(id, d.id).delete();
-          await supprimerDocsVoyage(id);
-        }
-        await refV(id).set(v);
-        for (const { id: eid, ...e } of etapes) if (idOk(eid)) await refE(id, eid).set(e);
-        for (const d of docs) {
-          if (!idOk(d.id) || !d.data) continue;
-          if (!assets) { docsPerdus++; continue; }
-          try {
-            const bl = depuisDataURL(d.data), type = d.type || bl.type;
-            const r = await assets.upload(bl, { type });
-            await db.doc('voyages/' + id + '/docs/' + d.id).set({ nom: d.nom || 'document', type, taille: r.sizeBytes || bl.size, asset: r.id, cree: d.cree || Date.now() });
-          } catch (e) { docsPerdus++; noterErreur('document non restauré', e); }
-        }
-      }
-      toast(pl(choix.length, 'voyage') + ' restauré' + (choix.length > 1 ? 's' : '') + (docsPerdus ? ` (${pl(docsPerdus, 'document')} non restauré${docsPerdus > 1 ? 's' : ''})` : ''));
-    } catch (e) { noterErreur('restauration', e); toast('Restauration incomplète : ' + (e?.message || 'erreur')); }
+      const manque = await remettre(choix, suivi);
+      toast(pl(choix.length, 'voyage') + ' restauré' + (choix.length > 1 ? 's' : '') + (manque ? ` (${pl(manque, 'document')} non restauré${manque > 1 ? 's' : ''})` : ''));
+    } catch (e) {
+      noterErreur('restauration', e);
+      toast(suivi.entamee ? `Restauration interrompue (${raison(e)}). Relancez-la avec le même fichier.` : `Restauration impossible (${raison(e)}). Rien n'a été changé.`);
+    } finally { etat.textContent = ''; S.restaure = false; }
     return false;
   });
+}
+
+/* Contrôle du fichier avant toute écriture : ce qui est illisible est laissé de côté et compté, une valeur mal écrite est corrigée.
+   Une sauvegarde faite par l'appli ressort telle quelle. */
+const nombre = x => typeof x === 'string' && x.trim() ? Number(x.trim().replace(',', '.')) : typeof x === 'number' ? x : NaN;
+function controler(voyages) {
+  const objet = x => x && typeof x === 'object' && !Array.isArray(x);
+  const textes = (o, ...cles) => cles.forEach(c => { if (o[c] !== undefined && typeof o[c] !== 'string') o[c] = o[c] === null ? '' : String(o[c]); });
+  const place = (o, max, c) => { if (o[c] == null) return; const n = nombre(o[c]); o[c] = Math.abs(n) <= max ? n : null; };
+  const lieu = o => { place(o, 90, 'lat'); place(o, 180, 'lon'); };
+  const zone = z => Array.isArray(z) && z.length === 2 && z.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+  const connus = new Set();
+  return voyages.map(brut => {
+    if (!objet(brut)) return null;
+    const { id, etapes, docs, restauration, ...v } = brut, rejets = {};
+    const liste = (l, genre, f) => {   // f corrige l'élément sur place ; false : illisible
+      const ids = new Set();
+      return (Array.isArray(l) ? l : []).map((x, k) => {
+        const y = objet(x) ? { ...x } : null; if (!y || f(y, k) === false) { rejets[genre] = (rejets[genre] || 0) + 1; return null; }
+        if (!idOk(y.id) || ids.has(y.id)) y.id = rid();   // identifiant absent ou en double : rien ne doit en écraser un autre
+        ids.add(y.id); return y;
+      }).filter(Boolean);
+    };
+    const corriger = (o, c, genre, f) => { if (o[c] !== undefined) o[c] = liste(o[c], genre, f); };
+    textes(v, 'titre', 'statut', 'devise', 'depart'); v.titre = v.titre || 'Voyage';
+    if (v.depart && !(/^\d{4}-\d\d-\d\d$/.test(v.depart) && Date.parse(v.depart))) v.depart = '';
+    if (v.taux !== undefined && !((v.taux = nombre(v.taux)) > 0)) delete v.taux;
+    if (v.personnes !== undefined && !(Array.isArray(v.personnes) && v.personnes.length === 2)) delete v.personnes; else if (v.personnes) v.personnes = v.personnes.map(p => String(p ?? ''));
+    corriger(v, 'depenses', 'dépense', d => { textes(d, 'cat', 'note', 'devise'); if (d.payeur !== 0 && d.payeur !== 1) d.payeur = nombre(d.payeur) === 1 ? 1 : 0; return (d.montant = nombre(d.montant)) > 0; });
+    corriger(v, 'regions', 'région', x => { textes(x, 'nom'); lieu(x); return Number.isFinite(x.lat) && Number.isFinite(x.lon); });
+    corriger(v, 'encarts', 'encart', x => textes(x, 'titre', 'de', 'a'));
+    const m = v.miseEnPage; if (m !== undefined && !(objet(m) && zone(m.vue) && Array.isArray(m.encarts) && m.encarts.every(e => objet(e) && zone(e.zone) && [e.x, e.y, e.w, e.h].every(Number.isFinite)))) delete v.miseEnPage;
+    const E = liste(etapes, 'étape', (e, k) => {
+      textes(e, 'nom', 'quoi', 'etiquette', 'hebergement', 'depart', 'arrivee'); e.nom = e.nom || 'Étape'; lieu(e);
+      if (!Number.isFinite(e.ordre)) e.ordre = k + 1;
+      if (e.nuits !== undefined && !(Number.isInteger(e.nuits) && e.nuits >= 0)) e.nuits = Math.max(0, Math.round(nombre(e.nuits))) || 0;
+      if (e.jours !== undefined) e.jours = (Array.isArray(e.jours) ? e.jours : []).map(t => String(t ?? ''));
+      corriger(e, 'activites', 'activité', a => { textes(a, 'nom'); lieu(a); if (!Number.isInteger(a.j)) a.j = Math.max(0, Math.round(nombre(a.j))) || 0; if (a.lat == null || a.lon == null) a.lat = a.lon = null; return !!a.nom; });
+      corriger(e, 'traces', 'trace', t => { textes(t, 'nom'); return Array.isArray(t.pts) && t.pts.length > 1 && t.pts.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])); });
+    });
+    const illisibles = [], D = liste(docs, 'document', d => {
+      textes(d, 'nom', 'type'); const lisible = typeof d.data === 'string' && /^data:[^,]*,./.test(d.data) && (!d.type || TYPES_DOC.test(d.type));
+      if (!lisible) illisibles.push(d.id); return lisible;
+    });
+    const cle = idOk(id) && !connus.has(id) ? id : rid(); connus.add(cle);
+    return { id: cle, v, etapes: E, docs: D, illisibles, rejets };
+  }).filter(Boolean);
+}
+
+const souffler = (ms = 0) => new Promise(res => setTimeout(res, ms));   // laisse l'écran se mettre à jour
+async function insister(f) {   // PC : réessaie après une coupure ou un excès de demandes, pour ne pas s'arrêter au milieu
+  for (const s of [.5, 1, 2, 4, 8]) {
+    try { return await f(); } catch (e) { if (e?.code !== 'unavailable' && e?.code !== 'resource_exhausted') throw e; }
+    await souffler(s * 1000 * (1 + Math.random() / 2));
+  }
+  return f();
+}
+async function memeFichier(d, b) {   // le document déjà présent est-il, octet pour octet, celui de la sauvegarde ?
+  try {
+    const a = await blobDe(d); if (a.size !== b.size) return false;
+    const [x, y] = await Promise.all([a, b].map(async z => new Uint8Array(await z.arrayBuffer())));
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  } catch (e) { return false; }
+}
+/* Écrit les voyages choisis ; rend le nombre de documents non restaurés.
+   Téléphone : une seule opération, tout passe ou rien ne change.
+   PC : rien n'est effacé avant que tout le nouveau soit écrit, et le voyage est marqué « restauration non terminée » jusqu'à la dernière écriture. */
+async function remettre(choix, suivi) {
+  const coffre = assets || await claude.use('assets'), prets = [], fichiers = [], envoyes = [], vieux = [];
+  let manque = 0, fait = 0;
+  for (const { id, v, etapes, docs, illisibles } of choix) {
+    const c = 'voyages/' + id, [ae, ad] = await Promise.all([db.collection(c + '/etapes').get(), db.collection(c + '/docs').get()]);
+    const locaux = new Map(ad.docs.map(d => [d.id, d.data()])), lignes = etapes.map(({ id: k, ...e }) => [c + '/etapes/' + k, e]);
+    illisibles.forEach(k => locaux.delete(k));               // document illisible dans la sauvegarde : celui de l'appli reste
+    for (const d of docs) {
+      await souffler();
+      const loc = locaux.get(d.id); locaux.delete(d.id);
+      try {
+        const lu = depuisDataURL(d.data), type = d.type || lu.type, b = new Blob([lu], { type });
+        let asset = loc && await memeFichier(loc, b) ? loc.asset : null;
+        if (!asset) {
+          if (tout) { asset = rid() + rid(); fichiers.push([asset, b]); }
+          else if (coffre) { asset = (await insister(() => coffre.upload(b, { type }))).id; envoyes.push(asset); }
+          else throw new Error('Documents indisponibles dans cette vue');
+          if (loc?.asset) vieux.push(loc.asset);
+        }
+        lignes.push([c + '/docs/' + d.id, { nom: d.nom || 'document', type, taille: b.size, asset, cree: d.cree || Date.now() }]);
+      } catch (e) {
+        if (['unavailable', 'resource_exhausted', 'revoked'].includes(e?.code)) { for (const a of envoyes) coffre.delete(a).catch(() => {}); throw e; }   // réseau coupé : ne rien commencer
+        manque++; noterErreur('document non restauré', e);
+      }
+    }
+    locaux.forEach((x, k) => { lignes.push([c + '/docs/' + k]); if (x.asset) vieux.push(x.asset); });
+    const gardees = new Set(etapes.map(e => e.id)); ae.docs.forEach(d => { if (!gardees.has(d.id)) lignes.push([c + '/etapes/' + d.id]); });
+    prets.push({ id, v, lignes });
+  }
+  if (tout) { await tout(prets.flatMap(({ id, v, lignes }) => [['voyages/' + id, v], ...lignes]), [...fichiers, ...vieux.map(a => [a])]); return manque; }
+  if (BUREAU) for (const { lignes } of prets) for (const [, x] of lignes) if (x && new Blob([JSON.stringify(x)]).size > 250000) throw new Error(`« ${x.nom} » est trop volumineux pour la version PC, à cause de ses traces GPX`);
+  const total = prets.reduce((n, p) => n + p.lignes.length, 0);
+  for (const { id, v, lignes } of prets) {
+    const ref = refV(id), marque = { restauration: Date.now() };
+    await insister(async () => await lireDoc(cheV(id)) ? ref.update(marque) : ref.set({ ...v, ...marque }));
+    suivi.entamee = true;
+    for (const [k, x] of lignes) { await insister(() => x ? db.doc(k).set(x) : db.doc(k).delete()); etat.textContent = `Restauration : ${++fait} sur ${total}`; }
+    await insister(() => ref.set(v));
+  }
+  for (const a of vieux) { try { await coffre.delete(a); } catch (e) {} }
+  return manque;
 }
 
 /* ---------- mise en page (téléphone) : encarts posés sur la carte, cadre 9:16 ---------- */
@@ -1837,8 +1992,8 @@ document.addEventListener('change', async ev => {
   if (t.id === 'gpx-in' && t.files[0]) { await importerGpx(t.dataset.e, t.files[0]); t.value = ''; return; }
   if (t.id === 'doc-in' && t.files.length) { await ajouterDocs([...t.files]); t.value = ''; return; }
   if (t.dataset.e && t.dataset.k) {
-    noterSaisie(t);
-    try { await enregistrerSaisie(); toast('Enregistré'); } catch (e) { /* message déjà affiché, texte gardé et retenté */ }
+    const connue = S.etapes.some(e => e.id === t.dataset.e); noterSaisie(t);
+    try { await enregistrerSaisie(); if (connue) toast('Enregistré'); } catch (e) { /* message déjà affiché, texte gardé et retenté */ }
   }
 });
 document.addEventListener('input', ev => { if (ev.target.dataset?.e && ev.target.dataset.k) noterSaisie(ev.target); });

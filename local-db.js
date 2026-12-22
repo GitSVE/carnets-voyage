@@ -1,6 +1,8 @@
 /* Stockage local de l'app hors de Claude.
    Reproduit la petite partie de l'API utilisée par l'app (doc, collection, onSnapshot, get, orderBy)
-   au-dessus de IndexedDB, avec un cache mémoire. Tout reste sur le téléphone. */
+   au-dessus de IndexedDB, avec un cache mémoire. Tout reste sur le téléphone.
+   Plusieurs fenêtres peuvent être ouvertes (appli installée, raccourci, Chrome) et partagent ce stockage :
+   chaque modification part donc de la dernière version enregistrée, et prévient les autres fenêtres. */
 window.CARNETS_LOCAL = true;
 (() => {
   const NOM_BASE = 'carnets-voyage', MAGASIN = 'docs', FICHIERS = 'fichiers';
@@ -34,13 +36,12 @@ window.CARNETS_LOCAL = true;
     }
   }
   async function charger() {
-    const tx = await transaction(MAGASIN, 'readonly'), lu = new Map();
-    await new Promise((res, rej) => {
-      const rq = tx.objectStore(MAGASIN).openCursor();
-      rq.onsuccess = () => { const c = rq.result; if (c) { lu.set(c.key, c.value); c.continue(); } else res(); };
-      rq.onerror = () => rej(rq.error);
+    const tx = await transaction(MAGASIN, 'readonly'), st = tx.objectStore(MAGASIN);
+    mem = await new Promise((res, rej) => {
+      const k = st.getAllKeys(), v = st.getAll();
+      v.onsuccess = () => res(new Map(k.result.map((c, i) => [c, v.result[i]])));
+      k.onerror = v.onerror = ev => rej(ev.target.error);
     });
-    mem = lu;
   }
   function demarrer() {   // échoue si les données sont illisibles : l'appli l'affiche, au lieu de s'ouvrir vide et de perdre la saisie
     return pret ||= (async () => {
@@ -52,15 +53,58 @@ window.CARNETS_LOCAL = true;
     })();
   }
   function erreurTx(tx) { const e = new Error(tx.error?.message || 'Écriture annulée'); if (tx.error?.name === 'QuotaExceededError') e.code = 'quota_exceeded'; return e; }
-  async function persister(chemin, val, magasin = MAGASIN) {
-    const tx = await transaction(magasin, 'readwrite');
-    return new Promise((res, rej) => {
+  /* Toutes les écritures passent ici, en une seule opération : tout est enregistré, ou rien ne change.
+     ecritures : [chemin, valeur], [chemin] pour effacer, ou [chemin, f] pour changer des champs à partir de la dernière version enregistrée.
+     fichiers : [id, blob], ou [id] pour effacer. Un même chemin n'apparaît qu'une fois. */
+  async function ecrireTout(ecritures, fichiers = []) {
+    await demarrer();
+    const tx = await transaction(fichiers.length ? [MAGASIN, FICHIERS] : MAGASIN, 'readwrite'), neuf = new Map();
+    await new Promise((res, rej) => {
+      let cause = null;
+      const proteger = f => { try { f(); } catch (e) { cause = cause || e; try { tx.abort(); } catch (x) {} } };
+      const poser = (magasin, cle, val) => { const st = tx.objectStore(magasin); if (val === undefined) st.delete(cle); else st.put(val, cle); };
+      const garder = (chemin, val) => { poser(MAGASIN, chemin, val); neuf.set(chemin, val); };
       tx.oncomplete = () => res();
-      tx.onabort = () => rej(erreurTx(tx));   // la cause exacte (stockage plein…) n'est connue qu'ici
-      const st = tx.objectStore(magasin);
-      if (val === undefined) st.delete(chemin); else st.put(val, chemin);
+      tx.onabort = () => rej(cause || erreurTx(tx));   // la cause exacte (stockage plein…) n'est connue qu'ici
+      proteger(() => {
+        ecritures.forEach(([chemin, x]) => {
+          if (typeof x !== 'function') return garder(chemin, x === undefined ? undefined : clone(x));
+          const rq = tx.objectStore(MAGASIN).get(chemin);
+          rq.onsuccess = () => proteger(() => {
+            if (rq.result === undefined) { const e = new Error('Élément introuvable'); e.code = 'not_found'; throw e; }
+            garder(chemin, { ...rq.result, ...clone(x(rq.result)) });
+          });
+        });
+        fichiers.forEach(([id, blob]) => poser(FICHIERS, id, blob));
+      });
     });
+    fichiers.forEach(([id, blob]) => { if (!blob && urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } });
+    neuf.forEach((val, chemin) => { if (val === undefined) mem.delete(chemin); else mem.set(chemin, val); });
+    if (!neuf.size) return;
+    notifier(neuf.keys());
+    canal?.postMessage('change');
   }
+
+  /* autres fenêtres : relire quand l'une d'elles enregistre, et en revenant au premier plan (Android endort les fenêtres cachées) */
+  const canal = window.BroadcastChannel ? new BroadcastChannel(NOM_BASE) : null;
+  let relecture = null, encore = false;
+  function relire() {
+    if (!pret) return;                                // pas encore ouvert : le chargement lira la dernière version
+    if (relecture) { encore = true; return; }
+    relecture = (async () => {
+      await demarrer();
+      do {
+        encore = false;
+        const avant = mem; await charger();
+        const cles = new Set([...avant.keys(), ...mem.keys()]), change = [...cles].filter(c => JSON.stringify(avant.get(c)) !== JSON.stringify(mem.get(c)));
+        if (change.length) notifier(change);
+      } while (encore);
+    })().catch(() => {}).finally(() => { relecture = null; });   // stockage illisible : la prochaine écriture le dira
+  }
+  if (canal) canal.onmessage = relire;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relire(); });
+  addEventListener('pageshow', ev => { if (ev.persisted) relire(); });
+
   const clone = o => JSON.parse(JSON.stringify(o));
   function instantane(col, ordre) {
     const pre = col + '/';
@@ -69,17 +113,9 @@ window.CARNETS_LOCAL = true;
     if (ordre) docs.sort((a, b) => (a._v[ordre] ?? 0) - (b._v[ordre] ?? 0));
     return { docs: docs.map(d => ({ id: d.id, data: () => clone(d._v) })), metadata: { fromCache: false }, size: docs.length };
   }
-  function notifier(chemin) {
-    const col = chemin.slice(0, chemin.lastIndexOf('/'));
-    ecouteurs.forEach(l => { if (l.col === col) try { l.cb(instantane(l.col, l.ordre)); } catch (e) { console.error(e); } });
-  }
-  async function ecrire(chemin, val) {
-    await demarrer();
-    const avant = mem.get(chemin);
-    if (val === undefined) mem.delete(chemin); else mem.set(chemin, val);
-    try { await persister(chemin, val); }
-    catch (e) { if (avant === undefined) mem.delete(chemin); else mem.set(chemin, avant); throw e; }
-    notifier(chemin);
+  function notifier(chemins) {   // une seule fois par liste concernée
+    const cols = new Set([...chemins].map(c => c.slice(0, c.lastIndexOf('/'))));
+    ecouteurs.forEach(l => { if (cols.has(l.col)) try { l.cb(instantane(l.col, l.ordre)); } catch (e) { (window.reportError || console.error)(e); } });
   }
 
   function collection(col, ordre) {
@@ -96,26 +132,21 @@ window.CARNETS_LOCAL = true;
   }
   function doc(chemin) {
     return {
-      set: d => ecrire(chemin, clone(d)),
-      async update(d) {
-        await demarrer();
-        if (!mem.has(chemin)) { const e = new Error('Élément introuvable'); e.code = 'not_found'; throw e; }
-        return ecrire(chemin, { ...mem.get(chemin), ...clone(d) });
-      },
-      delete: () => ecrire(chemin, undefined)
+      set: d => ecrireTout([[chemin, d]]),
+      update: d => ecrireTout([[chemin, () => d]]),
+      delete: () => ecrireTout([[chemin]])
     };
   }
-  const db = { doc, collection: c => collection(c) };
+  const db = { doc, collection: c => collection(c), tout: ecrireTout };
 
   /* Fichiers du coffre à documents (PDF, images), gardés dans IndexedDB */
   const urls = new Map();
   const assets = {
     async upload(blob, opts) {
-      await demarrer();
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
       const type = opts?.type || blob.type || 'application/octet-stream';
       const b = blob.type === type ? blob : new Blob([blob], { type });
-      await persister(id, b, FICHIERS);
+      await ecrireTout([], [[id, b]]);
       const url = URL.createObjectURL(b); urls.set(id, url);
       return { id, url, sizeBytes: b.size, contentType: type };
     },
@@ -128,9 +159,7 @@ window.CARNETS_LOCAL = true;
       const u = URL.createObjectURL(b); urls.set(id, u); return u;
     },
     async delete(id) {
-      await demarrer();
-      if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
-      await persister(id, undefined, FICHIERS);
+      await ecrireTout([], [[id]]);
       return { deleted: true };
     }
   };

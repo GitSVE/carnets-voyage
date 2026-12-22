@@ -47,7 +47,7 @@ class Tel:
         if not fichier: f.write_text(json.dumps(dict(app='carnets-de-voyage', version=2, le='2030-01-01', voyages=voyages)))
         self.accueil(); self.pg.set_input_files('#restaurer', str(f))
         if choix: self.pg.check(f'dialog input[value={choix}]')
-        self.pg.click('dialog button.pri[value=ok]'); expect(self.pg.locator('#toast')).to_contain_text('restauré')
+        self.pg.click('dialog button.pri[value=ok]'); expect(self.pg.locator('#toast')).to_contain_text(re.compile('restaurés?( |$)'))
     def accueil(self): self.pg.goto(self.base + '#'); self.pg.locator('[data-a=sauver]:not([disabled])').wait_for()   # accueil entièrement chargé
     def ouvrir(self, id='essai'):
         self.pg.goto(self.base + '#v-' + id); self.pg.locator('li.et').first.wait_for()
@@ -60,6 +60,11 @@ class Tel:
             const b = r.result, s = b.transaction(m).objectStore(m), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { b.close(); res(Object.fromEntries(k.result.map((x, i) => [x, m === 'docs' ? v.result[i] : 1]))); }; }; })""", magasin)
     def lu(self, chemin): return self.base_locale().get('voyages/essai' + chemin)
     def fenetre(self): return self.pg.locator('dialog[open]')
+    def depense(self, montant, pg=None):
+        pg = pg or self.pg; pg.click('[data-o=depenses]'); pg.click('button[data-a=depense].pri'); pg.fill('dialog [name=montant]', str(montant)); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('dialog[open]')).to_have_count(0)
+    def montants(self): return sorted(d['montant'] for d in self.lu('')['depenses'])
+
+def git(*a): return subprocess.run(['git', '-C', str(DEPOT), *a], capture_output=True, text=True)
 
 def attendre(condition, message, secondes=15):
     fin = time.time() + secondes
@@ -81,7 +86,6 @@ def _(nav, base):
     for f in coquille: assert f == './' or (DEPOT / f).is_file(), f'{f} : cité dans sw.js mais absent du dépôt'
     page = (DEPOT / 'index.html').read_text()
     for f in re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css|png|webmanifest))"', page): assert f in coquille, f'{f} : utilisé par la page mais pas gardé hors ligne'
-    git = lambda *a: subprocess.run(['git', '-C', str(DEPOT), *a], capture_output=True, text=True)
     if git('rev-parse', 'origin/main').returncode == 0:   # un fichier changé sans changer VERSION ne parviendrait jamais au téléphone
         change = [f for f in coquille if f != './' and git('diff', '--quiet', 'origin/main', '--', f).returncode]
         assert not change or numero(sw) != numero(git('show', 'origin/main:sw.js').stdout), f'changer VERSION dans sw.js ({", ".join(change)} modifié)'
@@ -193,6 +197,54 @@ def _(nav, base):
     with pg.expect_download() as d: pg.click('button[title^="Image de partage"]')
     f = TMP / 'image.png'; d.value.save_as(f); o = f.read_bytes(); taille = (int.from_bytes(o[16:20], 'big'), int.from_bytes(o[20:24], 'big')); assert taille == (1080, 1920) and len(o) > 20000, f'image {taille}, {len(o)} octets'
     t.onglet('bilan'); pg.click('[data-a=modif-voyage]'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale() and not t.base_locale('fichiers'), 'restes après suppression'
+    return t
+
+@essai('Deux fenêtres ouvertes : rien ne s\'efface (v0.9.3)')
+def _(nav, base):
+    t = Tel(nav, base); A = t.pg; t.onglet('depenses'); A.click('button[data-a=depense].pri'); A.fill('dialog [name=montant]', '1')
+    B = t.cx.new_page(); B.set_default_timeout(15000); B.goto(base + '#v-essai'); t.depense(2, B); A.bring_to_front(); A.click('dialog button.pri[value=ok]'); expect(t.fenetre()).to_have_count(0); t.depense(3)
+    assert t.montants() == [1, 2, 3, 600], f'dépenses perdues : {t.montants()}'; expect(B.locator('ul.deps li')).to_have_count(4)
+    for pg in (A, B): pg.click('[data-o=carnet]'); pg.click('[data-a=tout-deplier]')
+    A.locator('textarea[data-e=e3][data-k=j0]').fill('Vu par A'); B.locator('textarea[data-e=e3][data-k=j1]').fill('Vu par B'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Vu par A', 'Vu par B'], 'un texte du carnet a été effacé')
+    expect(A.locator('textarea[data-e=e3][data-k=j1]')).to_have_value('Vu par B')
+    B.click('[data-a=modif-voyage]'); B.click('dialog button[value=suppr]'); B.click('dialog button[value=oui]'); expect(A.locator('h1')).to_have_text('Mes voyages'); expect(A.locator('#toast')).to_contain_text('autre fenêtre')
+    return t
+
+@essai('Texte tapé juste avant de fermer ou de recharger la page (v0.9.3)')
+def _(nav, base):
+    t = Tel(nav, base); pg = t.pg; t.onglet('carnet'); pg.click('[data-a=tout-deplier]'); pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Dernier mot'); pg.reload(); pg.locator('#vhead').wait_for()
+    attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Dernier mot'], 'texte perdu'); assert not pg.evaluate("Object.keys(localStorage).filter(k => k.startsWith('carnets-saisie')).length"), 'texte repris mais pas rangé'
+    return t
+
+@essai('Restauration coupée en route : l\'ancien voyage intact, ou le nouveau complet (v0.9.3)')
+def _(nav, base):
+    photo = lambda n: dict(id=f'p{n}', nom=f'p{n}.png', type='image/png', taille=400000, cree=n, data='data:image/png;base64,' + base64.b64encode(os.urandom(400000)).decode())
+    ancien, neuf = voyage(titre='Ancien', docs=[photo(n) for n in range(4)]), voyage(titre='Nouveau', docs=[photo(n) for n in range(3)]); neuf['etapes'] = neuf['etapes'][2:] + [dict(neuf['etapes'][0], id='z', nom='Ajoutée')]
+    f = TMP / 'neuf.json'; f.write_text(json.dumps(dict(app='carnets-de-voyage', version=2, le='2030-01-01', voyages=[neuf]))); t = Tel(nav, base, donnees=False); t.restaurer(ancien); pg = t.pg; vus = []
+    for ms in (0, 15, 40, 80, 150, 300, 800):
+        t.accueil(); pg.set_input_files('#restaurer', str(f)); pg.check('dialog input[value=ecraser]'); pg.evaluate("setTimeout(() => document.querySelector('dialog button.pri[value=ok]').click())"); pg.wait_for_timeout(ms); pg.goto('about:blank'); t.accueil()
+        d = t.base_locale(); etat = (d['voyages/essai']['titre'], sum('/etapes/' in k for k in d), sum('/docs/' in k for k in d), len(t.base_locale('fichiers'))); vus.append(etat[0]); assert etat in (('Ancien', 8, 4, 4), ('Nouveau', 7, 3, 3)), f'coupure à {ms} ms : voyage abîmé {etat}'
+        if etat[0] == 'Nouveau': t.restaurer(ancien, choix='ecraser')
+    assert vus[-1] == 'Nouveau', 'la restauration ne va jamais au bout'
+    return t
+
+@essai('Fichier de sauvegarde abîmé : le reste est restauré et l\'appli s\'ouvre (v0.9.3)')
+def _(nav, base):
+    v = voyage(depart=20300501, taux='60'); v['etapes'][0]['nuits'] = '2'; v['etapes'][2]['lat'] = '38,1112'; v['etapes'][3] = None; v['etapes'][5]['id'] = 'e1'; v['depenses'] += [None, dict(montant='x')]; v['docs'].append(dict(id='b2', nom='vide.pdf', data=''))
+    t = Tel(nav, base, donnees=False); pg = t.pg; f = TMP / 'abime.json'; f.write_text(json.dumps(dict(app='carnets-de-voyage', version=2, voyages=[v, None]))); t.accueil(); pg.set_input_files('#restaurer', str(f))
+    for x in ('1 voyage illisible', '1 étape', '2 dépenses', '1 document'): expect(t.fenetre()).to_contain_text(x)
+    pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#toast')).to_have_text('1 voyage restauré'); pg.reload(); t.ouvrir(); expect(pg.locator('li.et')).to_have_count(7); assert t.lu('/etapes/e3')['lat'] == 38.1112 and t.lu('/etapes/e1')['nuits'] == 2, 'valeurs non corrigées'
+    for o in ('carnet', 'depenses', 'docs', 'bilan', 'itin'): t.onglet(o)
+    t.carte(); return t
+
+@essai('Première ouverture après une mise à jour : nouvelle page, ancien stockage (v0.9.3)')
+def _(nav, base):   # le téléphone reçoit la nouvelle page avant les autres fichiers : elle doit marcher avec le local-db.js en ligne
+    ancien = git('show', 'origin/main:local-db.js').stdout; t = Tel(nav, base, donnees=False, service_workers='block'); pg = t.pg
+    if ancien: pg.route('**/local-db.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body=ancien)); pg.reload()
+    t.restaurer(voyage()); t.restaurer(voyage(titre='Relu'), choix='ecraser'); t.ouvrir(); t.depense(5); assert t.montants() == [5, 600] and t.lu('')['titre'] == 'Relu'
+    t.onglet('itin'); t.etape('Lipari').locator('[data-a=act-plier]').click(); pg.click('input[data-act=a1]'); attendre(lambda: t.lu('/etapes/e5')['activites'][0]['fait'], 'activité non cochée')
+    t.onglet('carnet'); pg.click('[data-a=tout-deplier]'); pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Palerme'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Palerme'], 'texte non enregistré')
+    pg.click('[data-a=modif-voyage]'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale(), 'restes après suppression'
     return t
 
 
