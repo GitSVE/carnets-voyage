@@ -319,9 +319,10 @@ function rendreAccueil() {
 }
 
 function quitterVoyage() {
+  if (S.cur) enregistrerSaisie().catch(() => {});
   if (unsubEtapes) { unsubEtapes(); unsubEtapes = null; }
   if (unsubDocs) { unsubDocs(); unsubDocs = null; }
-  if (carte) { carte.remove(); carte = null; }
+  fermerCarte();
   document.body.classList.remove('plein-ecran');
   S.cur = null; S.etapes = []; S.docs = [];
 }
@@ -334,7 +335,7 @@ function rendreVoyage(id) {
   const cle = id + ':' + S.onglet + ':' + S.lecture;
   if (app.dataset.vue !== cle) {
     app.dataset.vue = cle;
-    if (carte) { carte.remove(); carte = null; }
+    fermerCarte();
     app.innerHTML = `<a href="#" style="font-size:14px">← Tous les voyages</a>
       <div class="vhead" id="vhead"></div>
       <div class="tabs" role="tablist">
@@ -387,7 +388,7 @@ function majListe(L) {
       <span class="num">${n}</span>
       <div><div class="row"><b>${esc(e.nom)}</b><span class="n">${e.nuits ? esc(pl(e.nuits, 'nuit')) : ''}</span></div>
         <div class="row"><span class="dates">${esc(e.dates)}${e.arrivee ? ' · ' + esc(MODES[e.arrivee]) : ''}</span>${st}</div>
-        ${e.quoi ? `<div class="what">${esc(e.quoi)}</div>` : ''}${ecart}${!e.transit && !isFinite(e.lat) ? '<div class="ecart">Pas encore placée sur la carte</div>' : ''}${blocActivites(e)}</div>
+        ${e.quoi ? `<div class="what">${esc(e.quoi)}</div>` : ''}${ecart}${!e.transit && !Number.isFinite(e.lat) ? '<div class="ecart">Pas encore placée sur la carte</div>' : ''}${blocActivites(e)}</div>
       ${lecture ? '<span></span>' : `<div class="ops"><button data-a="etape" data-id="${esc(e.id)}" aria-label="Modifier">Modifier</button>
         <button data-a="monter" data-id="${esc(e.id)}" ${k === 0 ? 'disabled' : ''} aria-label="Monter">↑</button>
         <button data-a="descendre" data-id="${esc(e.id)}" ${k === L.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></div>`}
@@ -395,9 +396,13 @@ function majListe(L) {
 }
 
 /* ---------- carte ---------- */
+function fermerCarte() {   // libère la carte et ses encarts : chacun garde sinon tout le fond de carte en mémoire
+  flots.forEach(f => f.map.remove()); flots = []; minis.forEach(x => x.remove()); minis = [];
+  if (carte) { carte.remove(); carte = null; }
+  couches = null; zones = null; pts = {}; etiquettes = []; sigEnc = ''; sigFlots = ''; mepAuto = null; mepEdit = null; zoneEdit = null;
+}
 async function creerCarte() {
-  zones = null; minis.forEach(x => x.remove()); minis = []; sigEnc = '';
-  flots = []; mepAuto = null; mepEdit = null; zoneEdit = null; sigFlots = '';
+  fermerCarte();
   carte = LF.map('carte', { zoomSnap: .25, scrollWheelZoom: false, center: [20, 0], zoom: 2 });
   carte.attributionControl.setPrefix('').addAttribution('Fond : Natural Earth');
   couches = LF.layerGroup().addTo(carte);
@@ -474,23 +479,24 @@ function regrouper(lieux, nums) {
   });
   return [...g.values()].map(x => ({ ...x, texte: (x.nums.length ? x.nums.join(' · ') + ' ' : '') + nomCourt(x.e.nom) + (x.nuits.some(n => n > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : '') }));
 }
+function isoler(quoi, f) { try { f(); } catch (e) { console.error('Ignoré sur la carte : ' + quoi, e); } }   // un élément abîmé ne bloque pas le reste de la carte
 function majCarte(L, forcer) {
   if (!carte || !couches) return;
   couches.clearLayers(); pts = {}; etiquettes = [];
-  const lieux = L.filter(e => !e.transit && isFinite(e.lat) && isFinite(e.lon));
+  const lieux = L.filter(e => !e.transit && Number.isFinite(e.lat) && Number.isFinite(e.lon));
   const actifs = lieux.filter(e => e.statut !== 'annule');
   const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
   const fg = col('--fg'), paper = col('--paper'), muted = col('--muted'), ok = col('--ok'), acc = col('--accent');
   let nGpx = 0, nAct = 0;
-  L.filter(e => e.statut !== 'annule').forEach(e => (e.traces || []).forEach(t => { if (t.pts?.length > 1) { LF.polyline(t.pts, { color: ok, weight: 2, opacity: .9, interactive: false }).addTo(couches); nGpx++; } }));
+  L.filter(e => e.statut !== 'annule').forEach(e => isoler('traces de ' + e.nom, () => (e.traces || []).forEach(t => { if (t.pts?.length > 1) { LF.polyline(t.pts, { color: ok, weight: 2, opacity: .9, interactive: false }).addTo(couches); nGpx++; } })));
   traces(couches, actifs, st);
-  L.filter(e => e.statut !== 'annule').forEach(e => (e.activites || []).forEach(a => {
+  L.filter(e => e.statut !== 'annule').forEach(e => isoler('activités de ' + e.nom, () => (e.activites || []).forEach(a => {
     if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon)) return;
     nAct++;
     LF.circleMarker([a.lat, a.lon], { radius: 4.5, color: fg, weight: 1.4, fillColor: a.fait ? acc : paper, fillOpacity: 1 }).bindTooltip(a.nom + (a.fait ? ' ✓' : ''), { direction: 'top', offset: [0, -4] }).addTo(couches);
-  }));
+  })));
   const lg = $('#leg-gpx'), la = $('#leg-act'); if (lg) lg.hidden = !nGpx; if (la) la.hidden = !nAct;
-  regrouper(lieux, numeros(L)).forEach(x => {
+  regrouper(lieux, numeros(L)).forEach(x => isoler(x.e.nom, () => {
     const n = x.nums.join('·') || '×', w = BUREAU ? 14 + 7.5 * n.length : 12, g = x.etiquette === 'gauche';
     const m = LF.marker([x.e.lat, x.e.lon], { keyboard: false, icon: LF.divIcon({ className: '', html: BUREAU ? `<span class="nb${x.annule ? ' ann' : ''}">${esc(n)}</span>` : `<span class="pt${x.annule ? ' ann' : ''}"></span>`, iconSize: [w, BUREAU ? 22 : 12], iconAnchor: [w / 2, BUREAU ? 11 : 6] }) }).addTo(couches);
     const long = nomEtiquette(x);
@@ -499,8 +505,8 @@ function majCarte(L, forcer) {
     m.on('mouseover', () => allumer(ids, true)).on('mouseout', () => allumer(ids, false)).on('click', () => { if (!placer) selection(ids[0]); });
     pts[x.ids[0]] = { m, ids, annule: x.annule };
     etiquettes.push({ m, w, cache: x.etiquette === 'aucune' });
-  });
-  (S.voyages.get(S.cur)?.regions || []).forEach(r => { if (isFinite(r.lat) && isFinite(r.lon) && r.nom) LF.marker([r.lat, r.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: `<span class="zone">${esc(r.nom)}</span>`, iconSize: null, iconAnchor: [0, 10] }) }).addTo(couches); });
+  }));
+  (S.voyages.get(S.cur)?.regions || []).forEach(r => { if (Number.isFinite(r.lat) && Number.isFinite(r.lon) && r.nom) LF.marker([r.lat, r.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: `<span class="zone">${esc(r.nom)}</span>`, iconSize: null, iconAnchor: [0, 10] }) }).addTo(couches); });
   const sig = S.cur + ':' + lieux.length;
   if ((forcer || sig !== cadre) && lieux.length) {
     cadre = sig;
@@ -537,7 +543,7 @@ function membres(L, enc) {
   let a = L.findIndex(e => e.id === enc.de), b = L.findIndex(e => e.id === enc.a);
   if (a < 0 || b < 0) return [];
   if (a > b) [a, b] = [b, a];
-  return L.slice(a, b + 1).filter(e => !e.transit && e.statut !== 'annule' && isFinite(e.lat) && isFinite(e.lon));
+  return L.slice(a, b + 1).filter(e => !e.transit && e.statut !== 'annule' && Number.isFinite(e.lat) && Number.isFinite(e.lon));
 }
 let minis = [], sigEnc = '', zones = null;
 function majEncarts(L) {
@@ -657,7 +663,7 @@ function majCarnet() {
     return;
   }
   box.innerHTML = `<div class="rangee" style="margin-bottom:16px"><button class="pri" data-a="lecture">Vue lecture</button><button data-a="tout-deplier">Tout déplier</button><button data-a="tout-plier">Tout replier</button>
-    <span class="vide" style="font-size:13px">Chaque champ s'enregistre quand vous le quittez.</span></div>
+    <span class="vide" style="font-size:13px">Le texte s'enregistre tout seul pendant la frappe.</span></div>
   ${cartes.map(({ e, champs }) => `<details class="jour ${e.transit ? 'tr' : ''}" data-pli="${esc(e.id)}" ${plis.ouverts.has(e.id) ? 'open' : ''}><summary><div class="row"><h3>${esc(e.nom)}</h3><span class="dates">${esc(e.dates)} · ${esc(pl(e.nuits || 0, 'nuit'))}</span></div><span class="rempli">${esc(rempli(e, champs))}</span></summary><div class="corps">
     <label>Hébergement<textarea rows="2" data-e="${esc(e.id)}" data-k="h" placeholder="${e.transit ? 'Ex. bus de nuit, couchette' : 'Nom, adresse, impressions'}">${esc(e.hebergement || '')}</textarea></label>
     <div class="jours">${champs.map(c => `<label>${esc(c.lib)}${listeFaites(c)}<textarea rows="2" data-e="${esc(e.id)}" data-k="${c.cle}" placeholder="Activités du jour">${esc(c.val)}</textarea></label>`).join('')}</div></div></details>`).join('') || '<p class="vide">Ajoutez des étapes dans l\'onglet Itinéraire.</p>'}`;
@@ -667,7 +673,7 @@ function majCarnet() {
 /* ---------- bilan ---------- */
 function dist(a, b) { const r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lon - a.lon) * r; const h = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); }
 function mesures(etapes) {
-  const v = etapes.filter(e => e.statut !== 'annule'), l = v.filter(e => !e.transit), pp = l.filter(e => isFinite(e.lat) && isFinite(e.lon));
+  const v = etapes.filter(e => e.statut !== 'annule'), l = v.filter(e => !e.transit), pp = l.filter(e => Number.isFinite(e.lat) && Number.isFinite(e.lon));
   const km = { terre: 0, bateau: 0, vol: 0 }, nb = { terre: 0, bateau: 0, vol: 0 };
   pp.forEach((e, k) => { if (!k) return; const m = km[e.arrivee] !== undefined ? e.arrivee : 'terre'; km[m] += dist(pp[k - 1], e); nb[m]++; });
   return { nuits: v.reduce((s, e) => s + (e.nuits || 0), 0), etapes: l.length, km, nb, total: km.terre + km.bateau + km.vol, transits: v.filter(e => e.transit).length };
@@ -771,10 +777,51 @@ function dlgDepense(id) {
 const refV = id => db.doc('voyages/' + id), refE = (v, e) => db.doc('voyages/' + v + '/etapes/' + e);
 async function ecrire(fn, ok) { try { await fn(); if (ok) toast(ok); } catch (e) { toast(e?.code === 'quota_exceeded' ? 'Stockage plein : supprimez des voyages.' : 'Enregistrement impossible : ' + (e?.message || 'erreur')); throw e; } }
 
+/* carnet : le texte est enregistré pendant la frappe (après une pause, au plus tard toutes les 5 s),
+   en quittant le champ et quand l'appli passe en arrière-plan */
+const PAUSE = BUREAU ? 1500 : 800;
+const aEcrire = new Map();        // « voyage/étape » -> { v, e, maj } : champs saisis, pas encore confirmés par le stockage
+const champsSaisis = new Map();   // « étape/champ » -> dernier texte tapé
+let minuterie = 0, debutSaisie = 0, ecriture = null;
+function noterSaisie(t) {
+  champsSaisis.set(t.dataset.e + '/' + t.dataset.k, { id: t.dataset.e, k: t.dataset.k, val: t.value });
+  debutSaisie = debutSaisie || Date.now();
+  clearTimeout(minuterie); minuterie = setTimeout(() => enregistrerSaisie().catch(() => {}), Math.max(0, Math.min(PAUSE, debutSaisie + 5000 - Date.now())));
+}
+function enregistrerSaisie() {   // sans attendre ; la promesse est tenue quand tout est écrit
+  clearTimeout(minuterie); debutSaisie = 0;
+  champsSaisis.forEach(({ id, k, val }) => {
+    const e = S.etapes.find(x => x.id === id), maj = {}; if (!e) return;
+    if (k === 'h') { if ((e.hebergement || '') !== val) maj.hebergement = val; }
+    else if (k === 'd') { if ((e.depart || '') !== val) maj.depart = val; }
+    else { const i = Number(k.slice(1)), arr = [...(e.jours || [])]; while (arr.length <= i) arr.push(''); if (arr[i] !== val) { arr[i] = val; maj.jours = arr; } }
+    if (!Object.keys(maj).length) return;
+    Object.assign(e, maj);
+    const cle = S.cur + '/' + id; aEcrire.set(cle, { v: S.cur, e: id, maj: { ...aEcrire.get(cle)?.maj, ...maj } });
+  });
+  champsSaisis.clear();
+  if (!ecriture && aEcrire.size) ecriture = ecrireSaisie().finally(() => { ecriture = null; });
+  return ecriture || Promise.resolve();
+}
+async function ecrireSaisie() {   // une écriture à la fois ; si elle échoue, le texte reste en attente et sera retenté
+  while (aEcrire.size) {
+    const [cle, { v, e, maj }] = aEcrire.entries().next().value, envoi = { ...maj };
+    try { await ecrire(() => refE(v, e).update(envoi)); }
+    catch (err) {
+      if (S.cur === v && !S.etapes.some(x => x.id === e)) { aEcrire.delete(cle); continue; }   // étape supprimée entre-temps
+      clearTimeout(minuterie); minuterie = setTimeout(() => enregistrerSaisie().catch(() => {}), 15000);
+      throw err;
+    }
+    const reste = aEcrire.get(cle).maj;
+    Object.keys(envoi).forEach(c => { if (reste[c] === envoi[c]) delete reste[c]; });   // ce qui a été retapé pendant l'écriture reste à écrire
+    if (!Object.keys(reste).length) aEcrire.delete(cle);
+  }
+}
+
 function ecouterEtapes(id) {
   S.etapes = [];
   unsubEtapes = db.collection('voyages/' + id + '/etapes').orderBy('ordre').onSnapshot(s => {
-    S.etapes = s.docs.map(d => ({ id: d.id, ...d.data(), statut: 'prevu' }));
+    S.etapes = s.docs.map(d => ({ id: d.id, ...d.data(), ...aEcrire.get(id + '/' + d.id)?.maj, statut: 'prevu' }));   // la saisie en attente prime
     if (S.cur === id) { if (occupe()) enAttente = true; else majVoyage(); }
   }, e => toast('Étapes inaccessibles : ' + e.message));
   S.docs = [];
@@ -880,8 +927,8 @@ function dlgEtape(e) {
   ouvrir(`<h3>${n ? 'Nouvelle étape' : 'Modifier l\'étape'}</h3>
     <label>Nom<input name="nom" required value="${esc(e.nom)}" placeholder="Ville, île, nuit en bus…"></label>
     <label class="chk"><input type="checkbox" name="transit" ${e.transit ? 'checked' : ''}> Transit de nuit (bus, train, bateau de nuit) : pas de point sur la carte</label>
-    <div class="cols3"><label>Latitude<input name="lat" inputmode="decimal" value="${isFinite(e.lat) ? e.lat : ''}"></label>
-      <label>Longitude<input name="lon" inputmode="decimal" value="${isFinite(e.lon) ? e.lon : ''}"></label>
+    <div class="cols3"><label>Latitude<input name="lat" inputmode="decimal" value="${Number.isFinite(e.lat) ? e.lat : ''}"></label>
+      <label>Longitude<input name="lon" inputmode="decimal" value="${Number.isFinite(e.lon) ? e.lon : ''}"></label>
       <label>&nbsp;<button value="placer" formnovalidate>Placer sur la carte</button></label></div>
     ${sample ? `<div class="rangee"><button value="trouver" formnovalidate>Trouver les coordonnées${sample.json ? ' avec Claude' : ''}</button><span id="geo" class="vide" style="font-size:14px"></span></div>` : ''}
     <div class="cols"><label>Nuits<input type="number" name="nuits" min="0" max="90" value="${e.nuits ?? 1}"></label>
@@ -921,7 +968,7 @@ async function trouver(nom) {
     try {
     const r = (await chercherLieux(nom, `étape d'un voyage intitulé « ${v.titre} »`))[0] || {};
     const lat = Number(r?.lat), lon = Number(r?.lon);
-    if (r?.lat == null || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { out.textContent = 'Lieu introuvable : précisez le nom (ville, île, pays) ou placez-le sur la carte.'; return; }
+    if (r?.lat == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { out.textContent = 'Lieu introuvable : précisez le nom (ville, île, pays) ou placez-le sur la carte.'; return; }
     if (!dlg.open) return;
     dlgf.querySelector('[name=lat]').value = +lat.toFixed(5); dlgf.querySelector('[name=lon]').value = +lon.toFixed(5);
     out.textContent = `Trouvé : ${String(r.lieu || nom).slice(0, 120)} (certitude ${String(r.certitude || '?')}). Vérifiez sur la carte après enregistrement.`;
@@ -946,7 +993,7 @@ function dlgRegions(liste) {
   ouvrir(`<h3>Noms de régions</h3>
     <p style="margin:0;font-size:14px;color:var(--muted)">Des repères en lettres espacées sur la carte (ex. LUZON). Le nom commence à l'endroit placé.</p>
     <div class="lignes-encart">${liste.map((x, k) => `<fieldset><label>Nom<input name="n${k}" value="${esc(x.nom || '')}" placeholder="Ex. Visayas"></label>
-      <div class="cols3"><label>Latitude<input name="la${k}" inputmode="decimal" value="${isFinite(x.lat) ? x.lat : ''}"></label><label>Longitude<input name="lo${k}" inputmode="decimal" value="${isFinite(x.lon) ? x.lon : ''}"></label>
+      <div class="cols3"><label>Latitude<input name="la${k}" inputmode="decimal" value="${Number.isFinite(x.lat) ? x.lat : ''}"></label><label>Longitude<input name="lo${k}" inputmode="decimal" value="${Number.isFinite(x.lon) ? x.lon : ''}"></label>
       <label>&nbsp;<button value="placer-${k}" formnovalidate>Placer</button></label></div>
       <div class="btns" style="justify-content:flex-start"><button value="suppr-${k}" class="danger" formnovalidate>Retirer</button></div></fieldset>`).join('') || '<p class="vide">Aucun nom de région.</p>'}</div>
     <div class="btns"><button value="ajout" class="gauche" formnovalidate>+ Région</button><button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
@@ -1099,11 +1146,11 @@ const cacheGeo = new Map();
 async function chercherLieux(nom, contexte, pres) {
   const cle = nom.trim().toLowerCase() + '|' + (pres?.id || '');
   if (cacheGeo.has(cle)) return cacheGeo.get(cle);
-  const pp = S.etapes.filter(x => !x.transit && isFinite(x.lat) && isFinite(x.lon));
+  const pp = S.etapes.filter(x => !x.transit && Number.isFinite(x.lat) && Number.isFinite(x.lon));
   let r = [];
   if (sample.chercher) {
     let vb = '';
-    const zone = pres && isFinite(pres.lat) ? [pres] : pp, m = pres && isFinite(pres.lat) ? .6 : 3;
+    const zone = pres && Number.isFinite(pres.lat) ? [pres] : pp, m = pres && Number.isFinite(pres.lat) ? .6 : 3;
     if (zone.length) { const la = zone.map(x => x.lat), lo = zone.map(x => x.lon); vb = [Math.min(...lo) - m, Math.max(...la) + m, Math.max(...lo) + m, Math.min(...la) - m].join(','); }
     const x = await sample.chercher(nom, vb, pres ? 5 : 1);
     r = x?.resultats || (x?.lat != null ? [x] : []);
@@ -1174,7 +1221,7 @@ async function supprimerGpx(eid, k) {
 async function exportGPX() {
   const v = S.voyages.get(S.cur), L = calcul(S.etapes, v.depart).filter(e => e.statut !== 'annule'), nums = numeros(L);
   const x = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
-  const lieux = L.filter(e => !e.transit && isFinite(e.lat) && isFinite(e.lon));
+  const lieux = L.filter(e => !e.transit && Number.isFinite(e.lat) && Number.isFinite(e.lon));
   const wpt = lieux.map(e => `  <wpt lat="${e.lat}" lon="${e.lon}"><name>${x(nums[e.id] + '. ' + e.nom)}</name><desc>${x(e.dates + ' · ' + pl(e.nuits || 0, 'nuit') + (e.quoi ? ' · ' + e.quoi : ''))}</desc><type>étape</type></wpt>`);
   L.forEach(e => (e.activites || []).forEach(a => { if (Number.isFinite(a.lat) && Number.isFinite(a.lon)) wpt.push(`  <wpt lat="${a.lat}" lon="${a.lon}"><name>${x(a.nom)}</name><desc>${x('Activité · ' + nomCourt(e.nom) + (a.fait ? ' · fait' : ''))}</desc><type>activité</type></wpt>`); }));
   const rte = lieux.length > 1 ? `  <rte><name>${x(v.titre)}</name>\n${lieux.map(e => `    <rtept lat="${e.lat}" lon="${e.lon}"><name>${x(e.nom)}</name></rtept>`).join('\n')}\n  </rte>` : '';
@@ -1385,7 +1432,7 @@ let flots = [], mepEdit = null, mepAuto = null, zoneEdit = null, sigFlots = '';
 const MEP_W = .38;
 const bornes = b => LF.latLngBounds(b[0], b[1]);
 const versBornes = b => [[+b.getSouth().toFixed(5), +b.getWest().toFixed(5)], [+b.getNorth().toFixed(5), +b.getEast().toFixed(5)]];
-function lieuxActifs(L) { return L.filter(e => !e.transit && e.statut !== 'annule' && isFinite(e.lat) && isFinite(e.lon)); }
+function lieuxActifs(L) { return L.filter(e => !e.transit && e.statut !== 'annule' && Number.isFinite(e.lat) && Number.isFinite(e.lon)); }
 function mepCourante() {   // mise en page affichée : brouillon en cours, sinon enregistrée, sinon proposée
   if (mepEdit) return mepEdit;
   const v = S.voyages.get(S.cur);
@@ -1739,14 +1786,13 @@ document.addEventListener('change', async ev => {
   if (t.id === 'gpx-in' && t.files[0]) { await importerGpx(t.dataset.e, t.files[0]); t.value = ''; return; }
   if (t.id === 'doc-in' && t.files.length) { await ajouterDocs([...t.files]); t.value = ''; return; }
   if (t.dataset.e && t.dataset.k) {
-    const e = S.etapes.find(x => x.id === t.dataset.e), k = t.dataset.k; if (!e) return;
-    let maj = null;
-    if (k === 'h') { if ((e.hebergement || '') !== t.value) maj = { hebergement: t.value }; }
-    else if (k === 'd') { if ((e.depart || '') !== t.value) maj = { depart: t.value }; }
-    else { const i = Number(k.slice(1)), arr = [...(e.jours || [])]; while (arr.length <= i) arr.push(''); if (arr[i] !== t.value) { arr[i] = t.value; maj = { jours: arr }; } }
-    if (maj) await ecrire(() => refE(S.cur, e.id).update(maj), 'Enregistré');
+    noterSaisie(t);
+    try { await enregistrerSaisie(); toast('Enregistré'); } catch (e) { /* message déjà affiché, texte gardé et retenté */ }
   }
 });
+document.addEventListener('input', ev => { if (ev.target.dataset?.e && ev.target.dataset.k) noterSaisie(ev.target); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') enregistrerSaisie().catch(() => {}); });
+addEventListener('pagehide', () => { enregistrerSaisie().catch(() => {}); });
 dlg.addEventListener('close', () => { if (brouillon && !placer) brouillon = null; });
 
 rendre();
