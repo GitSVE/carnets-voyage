@@ -67,8 +67,8 @@ a.card:hover{border-color:var(--accent)}
 .vhead{display:grid;gap:10px;margin-bottom:16px}
 .stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:13px;color:var(--muted)}
 .stats b{color:var(--fg);font-weight:500}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 16px;flex-wrap:wrap}
-.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted)}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin:4px 0 16px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 1 auto;white-space:nowrap;padding:0 6px;font-size:clamp(13px,3.6vw,16px);border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted)}
 .tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--accent);font-weight:600}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:36px}
@@ -81,6 +81,7 @@ a.card:hover{border-color:var(--accent)}
 .encart .et-t span{letter-spacing:.05em}
 .encart .mini{height:260px;background:var(--sea)}
 .nb{display:grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:11px;cursor:pointer;background:var(--fg);color:var(--paper);font:500 12px/1 var(--mono);border:2px solid var(--paper)}
+.pt{display:block;width:12px;height:12px;border-radius:50%;background:var(--fg);border:2px solid var(--paper);cursor:pointer}.pt.ann{background:var(--paper);border:1.5px dashed var(--muted)}.pt.on{background:var(--accent);transform:scale(1.3)}
 .nb.ann{background:var(--paper);color:var(--muted);border:1px dashed var(--muted)}.nb.on{background:var(--accent);transform:scale(1.15)}
 .encart.on{outline:2px solid var(--accent)}
 .lignes-encart{display:grid;gap:10px}
@@ -99,6 +100,24 @@ body.plein-ecran{overflow:hidden}
 .zone{font-family:var(--mono);font-size:13px;letter-spacing:.3em;color:var(--muted);opacity:.55;white-space:nowrap;pointer-events:none;text-transform:uppercase}
 .lbl::before{display:none}.lbl.cache{display:none}.lbl.on{color:var(--accent)}
 .placer #carte{cursor:crosshair}
+.cadre{position:relative}
+body.tel .mapbox{max-width:min(100%,calc((100svh - 170px)*9/16));margin:0 auto;width:100%}
+body.tel #carte{height:auto;aspect-ratio:9/16}
+body.tel .mapbox.plein{max-width:none}
+body.tel .mapbox.plein #carte{aspect-ratio:auto}
+.mapbox.plein .cadre{flex:1;display:flex;flex-direction:column}
+#calque{position:absolute;inset:0;pointer-events:none;z-index:650;overflow:hidden}
+#calque svg.liaisons{position:absolute;inset:0}
+.mapbox.plein #calque.edition{outline:2px dashed var(--accent);outline-offset:-1px}
+.flot{position:absolute;isolation:isolate;background:var(--sea);border:1.5px solid var(--fg);border-radius:4px;overflow:hidden;box-sizing:border-box}
+.flot-c{position:absolute;inset:0;background:var(--sea)}
+.flot-o,.flot .poignee{display:none}
+#calque.edition .flot{pointer-events:auto;cursor:move;touch-action:none;outline:2px dashed var(--accent);outline-offset:2px}
+#calque.edition .flot-o{display:flex;gap:4px;position:absolute;top:4px;right:4px;z-index:1000}
+#calque.edition .flot-o button{min-height:30px;min-width:30px;padding:0;font-size:15px;background:var(--paper);border:1px solid var(--line);border-radius:6px}
+#calque.edition .flot .poignee{display:block;position:absolute;right:0;bottom:0;width:28px;height:28px;z-index:1000;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--accent) 50%)}
+.coin{display:block;width:26px;height:26px;border:2px solid var(--accent);background:var(--paper);border-radius:4px;box-sizing:border-box}
+.bandeau.mep{flex-wrap:wrap}.bandeau.mep span{flex:1 1 100%}
 .bandeau{padding:8px 14px;background:color-mix(in srgb,var(--accent) 14%,transparent);font-size:14px;display:flex;gap:8px;align-items:center;justify-content:space-between}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .legend span{display:flex;align-items:center;gap:8px}.legend span[hidden]{display:none}.legend svg{width:34px;height:8px}
@@ -259,7 +278,8 @@ function stats(etapes) {
 
 /* ---------- état ---------- */
 let db = null, downloads = null, sample = null, assets = null;
-const BUREAU = !window.CARNETS_LOCAL, LIB = BUREAU ? 'lib/' : '';   // artefact de bureau Claude ou appli téléphone
+const BUREAU = !window.CARNETS_LOCAL, LIB = BUREAU ? 'lib/' : '';
+if (!BUREAU) document.body.classList.add('tel');   // artefact de bureau Claude ou appli téléphone
 const S = { voyages: new Map(), etapes: [], cur: null, onglet: 'itin', vue: 'reel', lecture: false, sel: null, charge: { v: false }, docs: [], ouvAct: new Set() };
 let cartePrete = null, unsubEtapes = null, unsubDocs = null, carte = null, couches = null, terres = null, placer = null, pts = {};
 
@@ -324,7 +344,7 @@ function rendreVoyage(id) {
         <button role="tab" data-a="onglet" data-o="docs" aria-selected="${S.onglet === 'docs'}">Documents</button>
         <button role="tab" data-a="onglet" data-o="bilan" aria-selected="${S.onglet === 'bilan'}">Bilan</button></div>
       ${S.onglet === 'itin' ? `<div class="grid">
-        <div class="gauche" id="gauche"><div class="mapbox" id="mapbox"><div id="bandeau"></div><div id="carte" role="img" aria-label="Carte de l'itinéraire"></div>
+        <div class="gauche" id="gauche"><div class="mapbox" id="mapbox"><div id="bandeau"></div><div class="cadre" id="cadre"><div id="carte" role="img" aria-label="Carte de l'itinéraire"></div>${BUREAU ? '' : '<div id="calque"></div>'}</div>
           <div class="legend" aria-hidden="true">
             <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--terre)" stroke-width="2.6" stroke-linecap="round"/></svg>Route</span>
             <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--bateau)" stroke-width="2.6" stroke-dasharray="2 6" stroke-linecap="round"/></svg>Bateau</span>
@@ -377,19 +397,25 @@ function majListe(L) {
 /* ---------- carte ---------- */
 async function creerCarte() {
   zones = null; minis.forEach(x => x.remove()); minis = []; sigEnc = '';
+  flots = []; mepAuto = null; mepEdit = null; zoneEdit = null; sigFlots = '';
   carte = LF.map('carte', { zoomSnap: .25, scrollWheelZoom: false, center: [20, 0], zoom: 2 });
   carte.attributionControl.setPrefix('').addAttribution('Fond : Natural Earth');
   couches = LF.layerGroup().addTo(carte);
   carte.on('click', ev => { if (placer) finirPlacement(ev.latlng); });
   carte.on('moveend resize', desencombrer);
+  if (!BUREAU) { carte.on('move zoom moveend', () => liaisons()); carte.on('resize', () => requestAnimationFrame(posFlots)); }
   document.body.classList.remove('plein-ecran');
   new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '⛶'; b.title = 'Carte en plein écran'; b.setAttribute('aria-label', 'Carte en plein écran'); LF.DomEvent.disableClickPropagation(b); b.onclick = () => pleinEcran(!$('#mapbox').classList.contains('plein')); return b; } }))({ position: 'topright' }).addTo(carte);
   new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '📷'; b.title = 'Image de partage de la carte'; b.setAttribute('aria-label', b.title); LF.DomEvent.disableClickPropagation(b); b.onclick = () => imagePartage(); return b; } }))({ position: 'topright' }).addTo(carte);
+  if (!BUREAU) {
+    new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '▣'; b.title = 'Mise en page : encarts posés sur la carte'; b.setAttribute('aria-label', b.title); LF.DomEvent.disableClickPropagation(b); b.onclick = () => mepEdit ? null : entrerMep(); return b; } }))({ position: 'topright' }).addTo(carte);
+    new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '↺'; b.title = 'Revenir au cadrage de la mise en page'; b.setAttribute('aria-label', b.title); LF.DomEvent.disableClickPropagation(b); b.onclick = () => revenirMep(); return b; } }))({ position: 'topright' }).addTo(carte);
+  }
   const c = carte;
   try { await chargerFond(); } catch (e) { /* carte sans fond */ }
   if (c !== carte) return;
   fond(carte);
-  sigEnc = ''; majCarte(liste(), true); majEncarts(liste());
+  sigEnc = ''; sigFlots = ''; majCarte(liste(), true); majEncarts(liste());
 }
 let lignes = null;
 async function chargerFond() {
@@ -432,6 +458,11 @@ function traces(groupe, liste, st) {
   });
 }
 const nomCourt = n => String(n || '').replace(/\s*\(.*\)/, '');
+function nomEtiquette(x) {   // nom affiché sur la carte ; sur le téléphone, précédé du numéro d'étape
+  if (BUREAU) return nomCourt(x.e.nom) + (x.nuits.some(k => k > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : '');
+  const ins = t => t.replace(/ /g, '\u00a0');   // le numéro et les nuits ne sont jamais coupés en fin de ligne
+  return (x.nums.length ? ins(x.nums.join(', ') + ' · ') : '') + nomCourt(x.e.nom) + (x.nuits.some(k => k > 0) ? ' ' + ins('· ' + x.nuits.join(' + ') + ' n') : '');
+}
 function regrouper(lieux, nums) {
   const g = new Map();
   lieux.forEach(e => {
@@ -460,9 +491,9 @@ function majCarte(L, forcer) {
   }));
   const lg = $('#leg-gpx'), la = $('#leg-act'); if (lg) lg.hidden = !nGpx; if (la) la.hidden = !nAct;
   regrouper(lieux, numeros(L)).forEach(x => {
-    const n = x.nums.join('·') || '×', w = 14 + 7.5 * n.length, g = x.etiquette === 'gauche';
-    const m = LF.marker([x.e.lat, x.e.lon], { keyboard: false, icon: LF.divIcon({ className: '', html: `<span class="nb${x.annule ? ' ann' : ''}">${esc(n)}</span>`, iconSize: [w, 22], iconAnchor: [w / 2, 11] }) }).addTo(couches);
-    const long = nomCourt(x.e.nom) + (x.nuits.some(k => k > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : '');
+    const n = x.nums.join('·') || '×', w = BUREAU ? 14 + 7.5 * n.length : 12, g = x.etiquette === 'gauche';
+    const m = LF.marker([x.e.lat, x.e.lon], { keyboard: false, icon: LF.divIcon({ className: '', html: BUREAU ? `<span class="nb${x.annule ? ' ann' : ''}">${esc(n)}</span>` : `<span class="pt${x.annule ? ' ann' : ''}"></span>`, iconSize: [w, BUREAU ? 22 : 12], iconAnchor: [w / 2, BUREAU ? 11 : 6] }) }).addTo(couches);
+    const long = nomEtiquette(x);
     m.bindTooltip(long, { permanent: true, direction: g ? 'left' : 'right', offset: [g ? -(w / 2 + 3) : w / 2 + 3, 0], className: 'lbl' + (x.etiquette === 'aucune' ? ' cache' : '') });
     const ids = x.ids;
     m.on('mouseover', () => allumer(ids, true)).on('mouseout', () => allumer(ids, false)).on('click', () => { if (!placer) selection(ids[0]); });
@@ -471,7 +502,12 @@ function majCarte(L, forcer) {
   });
   (S.voyages.get(S.cur)?.regions || []).forEach(r => { if (isFinite(r.lat) && isFinite(r.lon) && r.nom) LF.marker([r.lat, r.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: `<span class="zone">${esc(r.nom)}</span>`, iconSize: null, iconAnchor: [0, 10] }) }).addTo(couches); });
   const sig = S.cur + ':' + lieux.length;
-  if ((forcer || sig !== cadre) && lieux.length) { cadre = sig; carte.fitBounds(LF.latLngBounds(lieux.map(e => [e.lat, e.lon])), { padding: [30, 30], maxZoom: 9 }); }
+  if ((forcer || sig !== cadre) && lieux.length) {
+    cadre = sig;
+    const vm = !BUREAU && S.voyages.get(S.cur)?.miseEnPage?.vue;
+    if (vm) carte.fitBounds(bornes(vm), { padding: [0, 0], animate: false });
+    else carte.fitBounds(LF.latLngBounds(lieux.map(e => [e.lat, e.lon])), { padding: [30, 30], maxZoom: 9 });
+  }
   requestAnimationFrame(desencombrer);
 }
 /* noms d'étapes : de loin, ceux qui se chevauchent passent en numéros seuls, puis sont masqués */
@@ -493,7 +529,7 @@ function pleinEcran(on, viaRetour) {
   mb.classList.toggle('plein', on); document.body.classList.toggle('plein-ecran', on);
   const b = mb.querySelector('.btn-plein'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Quitter le plein écran' : 'Carte en plein écran'; b.setAttribute('aria-label', b.title); }
   if (on) history.pushState({ plein: 1 }, ''); else if (!viaRetour && history.state?.plein) history.back();
-  setTimeout(() => carte && carte.invalidateSize(), 60);
+  setTimeout(() => { if (!carte) return; carte.invalidateSize(); if (!BUREAU) { cadreCalque(); revenirMep(); posFlots(); } }, 60);
 }
 addEventListener('popstate', () => { if ($('#mapbox')?.classList.contains('plein')) pleinEcran(false, true); });
 function numeros(L) { const m = {}; let i = 0; L.forEach(e => { if (!e.transit && e.statut !== 'annule') m[e.id] = ++i; }); return m; }
@@ -505,6 +541,7 @@ function membres(L, enc) {
 }
 let minis = [], sigEnc = '', zones = null;
 function majEncarts(L) {
+  if (!BUREAU) { $('#gauche')?.classList.add('colle'); return majFlots(L); }
   const box = $('#encarts'); if (!box || !carte) return;
   const v = S.voyages.get(S.cur), encs = BUREAU ? (v.encarts || []) : [];   // encarts : artefact de bureau seulement (données conservées sur le téléphone)
   $('#gauche')?.classList.toggle('colle', !encs.length);
@@ -559,7 +596,7 @@ function dlgEncarts(liste) {
 function marqueur(id) { return Object.values(pts).find(p => p.ids.includes(id)); }
 function allumer(ids, on) {
   const p = marqueur(ids[0]);
-  if (p) { p.m.getElement()?.querySelector('.nb')?.classList.toggle('on', on); p.m.getTooltip()?.getElement()?.classList.toggle('on', on); if (on) p.m.setZIndexOffset(1000); else p.m.setZIndexOffset(0); }
+  if (p) { p.m.getElement()?.querySelector('.nb, .pt')?.classList.toggle('on', on); p.m.getTooltip()?.getElement()?.classList.toggle('on', on); if (on) p.m.setZIndexOffset(1000); else p.m.setZIndexOffset(0); }
   document.querySelectorAll('li.et[data-k]').forEach(li => { if ((p ? p.ids : ids).includes(li.dataset.k)) li.classList.toggle('on', on || S.sel === li.dataset.k); });
 }
 function selection(id) {
@@ -1149,6 +1186,7 @@ async function exportGPX() {
 
 /* ---------- image de partage : la carte telle qu'affichée ---------- */
 async function imagePartage() {
+  if (!BUREAU) return imageTel();
   if (S.onglet !== 'itin') { S.onglet = 'itin'; S.lecture = false; rendre(); }
   try { await cartePrete; } catch (e) {}
   if (!carte) return toast('Carte indisponible');
@@ -1342,6 +1380,317 @@ async function restaurer(file) {
   });
 }
 
+/* ---------- mise en page (téléphone) : encarts posés sur la carte, cadre 9:16 ---------- */
+let flots = [], mepEdit = null, mepAuto = null, zoneEdit = null, sigFlots = '';
+const MEP_W = .38;
+const bornes = b => LF.latLngBounds(b[0], b[1]);
+const versBornes = b => [[+b.getSouth().toFixed(5), +b.getWest().toFixed(5)], [+b.getNorth().toFixed(5), +b.getEast().toFixed(5)]];
+function lieuxActifs(L) { return L.filter(e => !e.transit && e.statut !== 'annule' && isFinite(e.lat) && isFinite(e.lon)); }
+function mepCourante() {   // mise en page affichée : brouillon en cours, sinon enregistrée, sinon proposée
+  if (mepEdit) return mepEdit;
+  const v = S.voyages.get(S.cur);
+  return v?.miseEnPage || mepAuto;
+}
+function mepProposee(L) {
+  const lieux = lieuxActifs(L); if (!lieux.length || !carte) return null;
+  const vue = LF.latLngBounds(lieux.map(e => [e.lat, e.lon])).pad(.08);
+  const v = S.voyages.get(S.cur);
+  let zones = (v.encarts || []).map(enc => membres(L, enc)).filter(m => m.length).map(m => LF.latLngBounds(m.map(e => [e.lat, e.lon])));
+  if (!zones.length) {   // zones denses : étapes trop proches à l'échelle de la vue d'ensemble
+    const sz = carte.getSize(), z = carte.getBoundsZoom(vue, false, LF.point(20, 20));
+    const uniq = [...new Map(lieux.map(e => [e.lat.toFixed(3) + ',' + e.lon.toFixed(3), e])).values()];
+    const P = uniq.map(e => ({ e, p: carte.project([e.lat, e.lon], z) })), grp = P.map((_, i) => i);
+    const racine = i => grp[i] === i ? i : (grp[i] = racine(grp[i]));
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (P[i].p.distanceTo(P[j].p) < 40) grp[racine(i)] = racine(j);
+    const amas = new Map(); P.forEach((x, i) => { const r = racine(i); if (!amas.has(r)) amas.set(r, []); amas.get(r).push(x); });
+    zones = [...amas.values()].filter(a => a.length >= 2).sort((a, b) => b.length - a.length).slice(0, 3)
+      .map(a => LF.latLngBounds(a.map(x => [x.e.lat, x.e.lon]))).filter(b => carte.project(b.getNorthEast(), z).distanceTo(carte.project(b.getSouthWest(), z)) < sz.x * .45);
+  }
+  const mep = { vue: versBornes(vue), encarts: [], auto: true };
+  zones.forEach(b => { const zb = elargir(b); mep.encarts.push(placerEncart(mep, { id: rid(), zone: versBornes(zb) })); });
+  return mep;
+}
+function elargir(b) {   // marge autour des étapes d'une zone (au moins ~6 km)
+  const dy = Math.max(b.getNorth() - b.getSouth(), .1), dx = Math.max(b.getEast() - b.getWest(), .1);
+  const c = b.getCenter(); return LF.latLngBounds([c.lat - dy * .8, c.lng - dx * .8], [c.lat + dy * .8, c.lng + dx * .8]);
+}
+function hauteurEncart(enc, w) {   // hauteur (fraction du cadre) qui respecte les proportions de la zone
+  const sz = carte.getSize(), z = bornes(enc.zone), a = carte.project(z.getNorthWest(), 8), b = carte.project(z.getSouthEast(), 8);
+  const ratio = Math.min(1.5, Math.max(.6, (b.y - a.y) / Math.max(1, b.x - a.x)));
+  return Math.min(.6, w * sz.x * ratio / sz.y);
+}
+function placerEncart(mep, enc) {   // place un encart dans la zone la plus vide du cadre, près de sa zone
+  const sz = carte.getSize(), vue = bornes(mep.vue), z = carte.getBoundsZoom(vue, false, LF.point(0, 0));
+  const pix = ll => { const p0 = carte.project(vue.getNorthWest(), z), p = carte.project(ll, z), s = carte.project(vue.getSouthEast(), z).subtract(p0); return { x: (p.x - p0.x) / s.x, y: (p.y - p0.y) / s.y }; };
+  const sz0 = carte.getSize(), L0 = lieuxActifs(liste());
+  const pts = L0.map(e => pix([e.lat, e.lon]));
+  const etiq = regrouper(L0, numeros(liste())).map(x => { const p = pix([x.e.lat, x.e.lon]), lw = (x.texte.length * 7.5 + 30) / sz0.x, g = x.etiquette === 'gauche'; return { x: g ? p.x - lw : p.x - .04, y: p.y - 13 / sz0.y, w: lw + .04, h: 26 / sz0.y }; });
+  const route = []; L0.forEach((e, k) => { if (!k) return; const a = pix([L0[k - 1].lat, L0[k - 1].lon]), b = pix([e.lat, e.lon]), n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .015); for (let i = 1; i < n; i++) route.push({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }); });
+  const w = enc.w || MEP_W, h = enc.h || hauteurEncart(enc, w);
+  const zc = pix(bornes(enc.zone).getCenter()), zr = [pix(bornes(enc.zone).getNorthWest()), pix(bornes(enc.zone).getSouthEast())];
+  const chev = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  let best = null;
+  for (let y = .02; y <= .98 - h; y += .02) for (let x = .02; x <= .98 - w; x += .02) {
+    const r = { x, y, w, h };
+    let s = pts.filter(p => p.x > x - .03 && p.x < x + w + .03 && p.y > y - .03 && p.y < y + h + .03).length * 100;
+    etiq.forEach(t => { s += chev(r, t) * 40000; });
+    s += route.filter(p => p.x > x && p.x < x + w && p.y > y && p.y < y + h).length * 25;
+    s += chev(r, { x: zr[0].x, y: zr[0].y, w: zr[1].x - zr[0].x, h: zr[1].y - zr[0].y }) * 3000;
+    mep.encarts.filter(o => o.id !== enc.id).forEach(o => { s += chev(r, o) * 5000; });
+    s += Math.hypot(x + w / 2 - zc.x, y + h / 2 - zc.y) * 4;
+    if (!best || s < best.s) best = { s, x, y };
+  }
+  return { ...enc, x: +(best?.x ?? .02).toFixed(3), y: +(best?.y ?? .02).toFixed(3), w: +w.toFixed(3), h: +h.toFixed(3) };
+}
+function majFlots(L) {
+  const calque = $('#calque'); if (BUREAU || !calque || !carte) return;
+  if (!mepCourante() && !mepAuto) mepAuto = mepProposee(L);
+  const mep = mepCourante(), E = mep?.encarts || [];
+  calque.classList.toggle('edition', !!mepEdit);
+  if (zones) zones.clearLayers(); else zones = LF.layerGroup().addTo(carte);
+  E.forEach(enc => LF.rectangle(bornes(enc.zone), { color: col('--muted'), weight: 1.2, dashArray: '4 4', fill: false, interactive: false }).addTo(zones));
+  const sig = JSON.stringify([E.map(e => [e.id, e.zone]), L.map(e => [e.id, e.nom, e.lat, e.lon, e.statut, e.arrivee, e.etiquette, e.transit, e.nuits])]);
+  if (sig !== sigFlots || flots.length !== E.length) {
+    sigFlots = sig;
+    flots.forEach(f => { f.map.remove(); f.el.remove(); }); flots = [];
+    const lieux = lieuxActifs(L), nums = numeros(L);
+    const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
+    E.forEach(enc => {
+      const el = document.createElement('div'); el.className = 'flot'; el.dataset.id = enc.id;
+      el.innerHTML = `<div class="flot-c"></div><div class="flot-o"><button type="button" data-f="zone" title="Modifier la zone" aria-label="Modifier la zone">⌖</button><button type="button" data-f="suppr" title="Retirer l'encart" aria-label="Retirer l'encart">✕</button></div><span class="poignee" data-f="taille" aria-hidden="true"></span>`;
+      calque.append(el);
+      const mm = LF.map(el.firstChild, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0 });
+      fond(mm);
+      const grp = LF.layerGroup().addTo(mm); traces(grp, lieux, st);
+      regrouper(lieux, nums).forEach(x => {
+        const w = 12;
+        LF.marker([x.e.lat, x.e.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: '<span class="pt"></span>', iconSize: [w, 12], iconAnchor: [w / 2, 6] }) }).addTo(mm)
+          .bindTooltip(nomEtiquette(x), { permanent: true, direction: x.etiquette === 'gauche' ? 'left' : 'right', offset: [x.etiquette === 'gauche' ? -(w / 2 + 3) : w / 2 + 3, 0], className: 'lbl' + (x.etiquette === 'aucune' ? ' cache' : '') });
+      });
+      flots.push({ id: enc.id, el, map: mm });
+    });
+  }
+  posFlots(); requestAnimationFrame(posFlots);
+  if (!calque._obs && window.ResizeObserver) { calque._obs = new ResizeObserver(() => requestAnimationFrame(posFlots)); calque._obs.observe(calque); }
+}
+function vueCadre() {   // zone géographique couverte par le cadre 9:16 (toute la carte, ou le cadre centré en plein écran)
+  const calque = $('#calque'), c = carte.getContainer();
+  if (!calque) return versBornes(carte.getBounds());
+  const x = calque.offsetLeft - c.offsetLeft, y = calque.offsetTop - c.offsetTop;
+  return versBornes(LF.latLngBounds(carte.containerPointToLatLng([x, y + calque.clientHeight]), carte.containerPointToLatLng([x + calque.clientWidth, y])));
+}
+function cadreCalque() {   // le calque = le cadre 9:16 de la mise en page, centré en plein écran
+  const calque = $('#calque'); if (!calque || !carte) return;
+  if ($('#mapbox')?.classList.contains('plein')) {
+    const c = carte.getContainer(), cw = c.clientWidth, ch = c.clientHeight;
+    let w = cw, h = cw * 16 / 9; if (h > ch) { h = ch; w = h * 9 / 16; }
+    Object.assign(calque.style, { inset: 'auto', left: (cw - w) / 2 + 'px', top: c.offsetTop + (ch - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
+  } else Object.assign(calque.style, { inset: '', left: '', top: '', width: '', height: '' });
+}
+function posFlots() {
+  const mep = mepCourante(), calque = $('#calque'); if (!calque || !carte) return;
+  cadreCalque();
+  const W = calque.clientWidth, H = calque.clientHeight;
+  flots.forEach(f => {
+    const enc = mep?.encarts.find(x => x.id === f.id); if (!enc) return;
+    Object.assign(f.el.style, { left: enc.x * W + 'px', top: enc.y * H + 'px', width: enc.w * W + 'px', height: enc.h * H + 'px' });
+    f.map.invalidateSize(false); f.map.fitBounds(bornes(enc.zone), { padding: [0, 0], animate: false });
+    desencombrerMini(f.map);
+  });
+  liaisons();
+}
+function desencombrerMini(m) {   // encarts : tous les noms restent visibles ; ceux qui se gênent changent de côté ou se décalent
+  const box = m.getContainer().getBoundingClientRect(), pris = [], items = [];
+  m.eachLayer(l => {
+    if (!l.getTooltip?.()) return;
+    const p = m.latLngToContainerPoint(l.getLatLng()), el = l.getTooltip().getElement(), w = l.options.icon?.options?.iconSize?.[0] || 22;
+    const dedans = p.x >= -4 && p.y >= -4 && p.x <= box.width + 4 && p.y <= box.height + 4;   // étape hors de l'encart : pas de nom
+    if (el && !dedans) { el.style.visibility = 'hidden'; return; }
+    pris.push({ l: p.x - w / 2, r: p.x + w / 2, t: p.y - 11, b: p.y + 11 }); if (el) items.push({ el, p, w });
+  });
+  items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x);
+  const chev = r => pris.some(b => r.l < b.r && r.r > b.l && r.t < b.b && r.b > b.t);
+  items.forEach(({ el, p, w }) => {
+    el.classList.remove('cache'); el.style.visibility = ''; el.style.marginLeft = ''; el.style.marginTop = ''; el.style.whiteSpace = ''; el.style.width = '';
+    const lmax = Math.max(90, box.width * .62 - w / 2 - 6);
+    if (el.getBoundingClientRect().width > lmax) {
+      el.style.whiteSpace = 'normal'; el.style.width = Math.round(lmax) + 'px'; el.style.lineHeight = '1.15';
+      const rg = document.createRange(); rg.selectNodeContents(el);
+      const lignes = Math.max(...[...rg.getClientRects()].map(r => r.width)), pad = parseFloat(getComputedStyle(el).paddingLeft) * 2 || 0;
+      el.style.width = Math.ceil(lignes + pad + 1) + 'px';
+    }
+    const m0 = parseFloat(getComputedStyle(el).marginLeft) || 0, r0 = el.getBoundingClientRect(), lw = r0.width, lh = r0.height, droite = r0.left - box.left >= p.x;
+    const essais = [];
+    for (const dy of [0, -14, 14, -28, 28]) for (const cote of [droite, !droite]) essais.push({ cote, dy });
+    for (const dy of [-(lh / 2 + 9), lh / 2 + 9]) essais.push({ cote: 'centre', dy });   // au-dessus ou au-dessous du point
+    for (const dy of [-42, 42, -56, 56]) for (const cote of [droite, !droite]) essais.push({ cote, dy });
+    let choix = null;
+    for (const e of essais) {
+      const x0 = e.cote === 'centre' ? p.x - lw / 2 : e.cote ? p.x + w / 2 + 3 : p.x - w / 2 - 3 - lw, r = { l: x0 - 2, r: x0 + lw + 2, t: p.y - lh / 2 + e.dy, b: p.y + lh / 2 + e.dy };
+      const dehors = Math.max(0, -r.l) + Math.max(0, r.r - box.width) + Math.max(0, -r.t) + Math.max(0, r.b - box.height);
+      const gene = pris.reduce((t, b) => t + Math.max(0, Math.min(r.r, b.r) - Math.max(r.l, b.l)) * Math.max(0, Math.min(r.b, b.b) - Math.max(r.t, b.t)), 0);
+      if (!dehors && !gene) { choix = { e, r, x0 }; break; }
+      const cout = dehors * 40 + gene + Math.abs(e.dy) * 2;
+      if (!choix || cout < choix.cout) choix = { e, r, x0, cout };
+    }
+    el.style.marginLeft = (m0 + choix.x0 - (r0.left - box.left)) + 'px';
+    el.style.marginTop = choix.e.dy + 'px';
+    pris.push(choix.r);
+  });
+}
+function liaisons() {   // trait pointillé entre chaque zone et son encart
+  const calque = $('#calque'); if (!calque || !carte) return;
+  let svg = calque.querySelector('svg.liaisons');
+  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'liaisons'); calque.prepend(svg); }
+  const W = calque.clientWidth, H = calque.clientHeight; svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const mep = mepCourante(), c = col('--muted'), ox = calque.offsetLeft - carte.getContainer().offsetLeft, oy = calque.offsetTop - carte.getContainer().offsetTop;
+  const bord = (r, p) => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = p.x - cx, dy = p.y - cy; const t = Math.min(Math.abs(r.w / 2 / (dx || 1e-9)), Math.abs(r.h / 2 / (dy || 1e-9)), 1); return { x: cx + dx * t, y: cy + dy * t }; };
+  svg.innerHTML = (mep?.encarts || []).map(enc => {
+    const b = bornes(enc.zone), a = carte.latLngToContainerPoint(b.getNorthWest()).subtract([ox, oy]), d = carte.latLngToContainerPoint(b.getSouthEast()).subtract([ox, oy]);
+    const z = { x: a.x, y: a.y, w: d.x - a.x, h: d.y - a.y }, f = { x: enc.x * W, y: enc.y * H, w: enc.w * W, h: enc.h * H };
+    if (z.x + z.w < 0 || z.y + z.h < 0 || z.x > W || z.y > H) return '';
+    const fc = { x: f.x + f.w / 2, y: f.y + f.h / 2 }, zc = { x: z.x + z.w / 2, y: z.y + z.h / 2 };
+    const p1 = bord(z, fc), p2 = bord(f, zc);
+    if (Math.hypot(p2.x - p1.x, p2.y - p1.y) < 6) return '';
+    return `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${c}" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+  }).join('');
+}
+function revenirMep() { const mep = mepCourante(); if (carte && mep) carte.fitBounds(bornes(mep.vue), { padding: [0, 0], animate: false }); }
+function bandeauMep() {
+  const b = $('#bandeau'); if (!b) return;
+  if (zoneEdit) { b.innerHTML = `<div class="bandeau mep"><span>Ajustez la zone avec les poignées ◻, ou déplacez la carte.</span><button data-a="mep-zone-ok" class="pri">Valider la zone</button><button data-a="mep-zone-annuler">Annuler</button></div>`; return; }
+  if (mepEdit) { b.innerHTML = `<div class="bandeau mep"><span>Mise en page : cadrez la carte, glissez les encarts, agrandissez-les par le coin.</span><button data-a="mep-ajout">+ Encart</button><button data-a="mep-annuler">Annuler</button><button data-a="mep-ok" class="pri">Terminer</button></div>`; return; }
+  b.innerHTML = '';
+}
+function entrerMep() {
+  if (!carte) return;
+  const m = mepCourante() || mepProposee(liste()) || { vue: vueCadre(), encarts: [] };
+  mepEdit = JSON.parse(JSON.stringify(m)); delete mepEdit.auto;
+  revenirMep(); bandeauMep(); majFlots(liste());
+}
+async function finirMep(garder) {
+  if (!mepEdit) return;
+  const m = mepEdit; mepEdit = null; finirZone(false);
+  if (garder) {
+    m.vue = vueCadre();
+    const v = S.voyages.get(S.cur);
+    await ecrire(() => refV(S.cur).update({ miseEnPage: m }), 'Mise en page enregistrée');
+    v.miseEnPage = m;
+  }
+  bandeauMep(); sigFlots = ''; majFlots(liste()); if (!garder) revenirMep();
+}
+function dlgNouvelEncart() {
+  const lieux = lieuxActifs(liste()), nums = numeros(liste());
+  ouvrir(`<h3>Nouvel encart</h3><p style="margin:0;font-size:14px;color:var(--muted)">Choisissez les étapes à montrer en détail. Vous ajusterez ensuite la zone.</p>
+    <div style="display:grid;gap:2px;max-height:50vh;overflow:auto">${lieux.map(e => `<label class="chk"><input type="checkbox" name="e" value="${esc(e.id)}"> ${nums[e.id] ? nums[e.id] + '. ' : ''}${esc(e.nom)}</label>`).join('')}</div>
+    <div class="btns"><button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Suivant</button></div>`,
+  (b, f) => {
+    const ids = f.getAll('e'), m = lieux.filter(e => ids.includes(e.id));
+    if (!m.length) { toast('Cochez au moins une étape'); return false; }
+    editerZone({ id: rid(), zone: versBornes(elargir(LF.latLngBounds(m.map(e => [e.lat, e.lon])))) }, true);
+  });
+}
+function editerZone(enc, nouveau) {
+  finirZone(false);
+  const b = bornes(enc.zone), c = col('--accent');
+  const rect = LF.rectangle(b, { color: c, weight: 2, dashArray: '6 4', fillOpacity: .06, interactive: false }).addTo(carte);
+  const poignee = ll => LF.marker(ll, { draggable: true, icon: LF.divIcon({ className: '', html: '<span class="coin"></span>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(carte);
+  const so = poignee(b.getSouthWest()), ne = poignee(b.getNorthEast());
+  const maj = () => rect.setBounds(LF.latLngBounds(so.getLatLng(), ne.getLatLng()));
+  so.on('drag', maj); ne.on('drag', maj);
+  zoneEdit = { enc, nouveau, rect, so, ne };
+  const vue = carte.getBounds(); if (!vue.contains(b)) carte.fitBounds(b.pad(1.2), { animate: false });
+  bandeauMep();
+}
+function finirZone(valider) {
+  if (!zoneEdit) return;
+  const { enc, nouveau, rect, so, ne } = zoneEdit; zoneEdit = null;
+  const b = LF.latLngBounds(so.getLatLng(), ne.getLatLng());
+  [rect, so, ne].forEach(l => l.remove());
+  if (valider && mepEdit) {
+    const k = mepEdit.encarts.findIndex(x => x.id === enc.id), z = { ...enc, zone: versBornes(b) };
+    if (nouveau) { revenirMep(); mepEdit.encarts.push(placerEncart(mepEdit, z)); }
+    else if (k >= 0) mepEdit.encarts[k] = { ...mepEdit.encarts[k], zone: z.zone };
+    revenirMep();
+  }
+  bandeauMep(); majFlots(liste());
+}
+/* glisser et redimensionner un encart (mode Mise en page) */
+let geste = null;
+document.addEventListener('pointerdown', ev => {
+  const f = ev.target.closest('#calque.edition .flot'); if (!f || !mepEdit || zoneEdit) return;
+  const enc = mepEdit.encarts.find(x => x.id === f.dataset.id); if (!enc) return;
+  const act = ev.target.closest('[data-f]')?.dataset.f;
+  if (act === 'suppr') { mepEdit.encarts = mepEdit.encarts.filter(x => x !== enc); majFlots(liste()); ev.preventDefault(); return; }
+  if (act === 'zone') { ev.preventDefault(); editerZone(enc, false); return; }
+  const calque = $('#calque');
+  geste = { enc, mode: act === 'taille' ? 'taille' : 'deplacer', x0: ev.clientX, y0: ev.clientY, e0: { ...enc }, W: calque.clientWidth, H: calque.clientHeight, id: ev.pointerId };
+  f.setPointerCapture?.(ev.pointerId); ev.preventDefault();
+});
+document.addEventListener('pointermove', ev => {
+  if (!geste || ev.pointerId !== geste.id) return;
+  const { enc, e0, W, H } = geste, dx = (ev.clientX - geste.x0) / W, dy = (ev.clientY - geste.y0) / H;
+  if (geste.mode === 'deplacer') { enc.x = +Math.min(1 - enc.w, Math.max(0, e0.x + dx)).toFixed(3); enc.y = +Math.min(1 - enc.h, Math.max(0, e0.y + dy)).toFixed(3); }
+  else { enc.w = +Math.min(1 - enc.x, Math.max(.18, e0.w + dx)).toFixed(3); enc.h = +Math.min(1 - enc.y, Math.max(.14, e0.h + dy)).toFixed(3); }
+  posFlots();
+});
+const finGeste = () => { geste = null; };
+document.addEventListener('pointerup', finGeste); document.addEventListener('pointercancel', finGeste);
+addEventListener('resize', () => { if (!BUREAU && carte) requestAnimationFrame(posFlots); });
+
+async function imageTel() {
+  if (S.onglet !== 'itin') { S.onglet = 'itin'; S.lecture = false; rendre(); }
+  try { await cartePrete; } catch (e) {}
+  if (!carte) return toast('Carte indisponible');
+  if ($('#mapbox')?.classList.contains('plein')) pleinEcran(false);
+  if (zoneEdit) finirZone(false);
+  revenirMep(); posFlots();
+  await new Promise(r => setTimeout(r, 400)); desencombrer(); flots.forEach(f => desencombrerMini(f.map)); await new Promise(r => requestAnimationFrame(r));
+  try {
+    const zone = $('#cadre'), Z = zone.getBoundingClientRect(), k = 1080 / Z.width;
+    const cv = document.createElement('canvas'); cv.width = 1080; cv.height = Math.round(Z.height * k);
+    const ctx = cv.getContext('2d'); ctx.scale(k, k);
+    const cs = el => getComputedStyle(el), rel = r => ({ x: r.left - Z.left, y: r.top - Z.top, w: r.width, h: r.height });
+    const visible = el => { const s = cs(el); return s.display !== 'none' && s.visibility !== 'hidden' && el.getClientRects().length; };
+    const svgImg = async (svg) => {
+      const r = rel(svg.getBoundingClientRect()); if (!r.w || !r.h) return;
+      const cl = svg.cloneNode(true); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('width', r.w); cl.setAttribute('height', r.h); cl.removeAttribute('style');
+      const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(cl));
+      await img.decode(); ctx.drawImage(img, r.x, r.y, r.w, r.h);
+    };
+    const dessiner = async c => {   // une carte Leaflet : fond, tracés, numéros, noms
+      const cr = rel(c.getBoundingClientRect()), halo = cs(c).backgroundColor;
+      ctx.save(); ctx.beginPath(); ctx.rect(cr.x, cr.y, cr.w, cr.h); ctx.clip();
+      ctx.fillStyle = halo; ctx.fillRect(cr.x, cr.y, cr.w, cr.h);
+      for (const svg of [...c.querySelectorAll('svg.leaflet-zoom-animated')].sort((x, y) => (parseInt(cs(x.parentElement).zIndex) || 0) - (parseInt(cs(y.parentElement).zIndex) || 0))) await svgImg(svg);
+      c.querySelectorAll('.zone').forEach(el => { if (!visible(el)) return; const s = cs(el), r = rel(el.getBoundingClientRect()); ctx.save(); ctx.globalAlpha = Number(s.opacity) || 1; ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; ctx.letterSpacing = s.letterSpacing === 'normal' ? '0px' : s.letterSpacing; ctx.fillStyle = s.color; ctx.textBaseline = 'middle'; ctx.fillText(el.textContent.toUpperCase(), r.x, r.y + r.h / 2); ctx.restore(); });
+      c.querySelectorAll('.leaflet-tooltip.lbl').forEach(el => {
+        if (!visible(el)) return; const s = cs(el), r = rel(el.getBoundingClientRect());
+        ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = 4; ctx.fillStyle = s.color;
+        const pl = parseFloat(s.paddingLeft) || 0, mots = el.textContent.split(' '), lignes = [];
+        if (s.whiteSpace === 'normal') { let cur = ''; mots.forEach(m => { const t = cur ? cur + ' ' + m : m; if (cur && ctx.measureText(t).width > r.w - 2 * pl) { lignes.push(cur); cur = m; } else cur = t; }); if (cur) lignes.push(cur); } else lignes.push(el.textContent);
+        const lh = r.h / lignes.length;
+        lignes.forEach((t, n) => { const y = r.y + lh * (n + .5); ctx.strokeText(t, r.x + (lignes.length > 1 ? pl : 0), y); ctx.fillText(t, r.x + (lignes.length > 1 ? pl : 0), y); });
+      });
+      c.querySelectorAll('.nb, .pt').forEach(el => { if (!visible(el)) return; const s = cs(el), r = rel(el.getBoundingClientRect()), bw = parseFloat(s.borderTopWidth) || 0; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fillStyle = s.borderTopColor; ctx.fill(); ctx.beginPath(); ctx.roundRect(r.x + bw, r.y + bw, r.w - 2 * bw, r.h - 2 * bw, (r.h - 2 * bw) / 2); ctx.fillStyle = s.backgroundColor; ctx.fill(); ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; ctx.fillStyle = s.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(el.textContent, r.x + r.w / 2, r.y + r.h / 2 + .5); ctx.textAlign = 'left'; });
+      ctx.restore();
+    };
+    await dessiner($('#carte'));
+    const at = $('#carte .leaflet-control-attribution');
+    if (at) { const cr = rel($('#carte').getBoundingClientRect()); ctx.font = `10px ${cs(at).fontFamily}`; ctx.fillStyle = cs(document.body).color; ctx.globalAlpha = .55; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(at.textContent, cr.x + cr.w - 6, cr.y + cr.h - 4); ctx.textAlign = 'left'; ctx.globalAlpha = 1; }
+    const li = zone.querySelector('svg.liaisons'); if (li) await svgImg(li);
+    for (const f of flots) {
+      const r = rel(f.el.getBoundingClientRect()), s = cs(f.el), bw = parseFloat(s.borderTopWidth) || 1.5;
+      await dessiner(f.el.querySelector('.leaflet-container'));
+      ctx.strokeStyle = s.borderTopColor; ctx.lineWidth = bw; ctx.beginPath(); ctx.roundRect(r.x + bw / 2, r.y + bw / 2, r.w - bw, r.h - bw, 4); ctx.stroke();
+    }
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const v = S.voyages.get(S.cur), nom = slug(v.titre) + '-carte.png';
+    if (navigator.canShare) { const fi = new File([blob], nom, { type: 'image/png' }); if (navigator.canShare({ files: [fi] })) { try { await navigator.share({ files: [fi], title: v.titre }); return; } catch (e) { if (e?.name === 'AbortError') return; } } }
+    if (await telecharger(nom, blob)) toast('Image enregistrée');
+  } catch (e) { toast('Image impossible : ' + (e?.message || 'erreur')); }
+}
+
 /* ---------- événements ---------- */
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-a]');
@@ -1366,6 +1715,11 @@ document.addEventListener('click', async ev => {
   else if (a === 'tout-deplier') { cartesCarnet(S.voyages.get(S.cur)).forEach(({ e }) => plis.ouverts.add(e.id)); majCarnet(); }
   else if (a === 'tout-plier') { plis.ouverts.clear(); majCarnet(); }
   else if (a === 'sauver') sauvegarder();
+  else if (a === 'mep-ajout') dlgNouvelEncart();
+  else if (a === 'mep-ok') finirMep(true);
+  else if (a === 'mep-annuler') finirMep(false);
+  else if (a === 'mep-zone-ok') finirZone(true);
+  else if (a === 'mep-zone-annuler') finirZone(false);
   else if (a === 'act-plier') { ev.stopPropagation(); S.ouvAct.has(id) ? S.ouvAct.delete(id) : S.ouvAct.add(id); majListe(liste()); }
   else if (a === 'act-ajout') { ev.stopPropagation(); dlgActivite(id); }
   else if (a === 'act-modif') { ev.stopPropagation(); dlgActivite(id, b.dataset.act); }

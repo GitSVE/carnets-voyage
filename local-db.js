@@ -24,7 +24,7 @@ window.CARNETS_LOCAL = true;
     if (pret) return pret;
     pret = (async () => {
       try { await navigator.storage?.persist?.(); } catch (e) {}
-      idb = await ouvrir();
+      try { idb = await ouvrir(); } catch (e) { idb = null; console.warn('Stockage local indisponible : données en mémoire seulement'); return; }
       await new Promise((res, rej) => {
         const tx = idb.transaction(MAGASIN, 'readonly'), st = tx.objectStore(MAGASIN);
         const rq = st.openCursor();
@@ -35,7 +35,9 @@ window.CARNETS_LOCAL = true;
     return pret;
   }
   function erreurTx(tx) { const e = new Error(tx.error?.message || 'Écriture annulée'); if (tx.error?.name === 'QuotaExceededError') e.code = 'quota_exceeded'; return e; }
+  const memFichiers = new Map();
   function persister(chemin, val, magasin = MAGASIN) {
+    if (!idb) { if (magasin === FICHIERS) { if (val === undefined) memFichiers.delete(chemin); else memFichiers.set(chemin, val); } return Promise.resolve(); }
     return new Promise((res, rej) => {
       const tx = idb.transaction(magasin, 'readwrite'), st = tx.objectStore(magasin);
       if (val === undefined) st.delete(chemin); else st.put(val, chemin);
@@ -105,7 +107,7 @@ window.CARNETS_LOCAL = true;
     async url(id) {
       if (urls.has(id)) return urls.get(id);
       await demarrer();
-      const b = await new Promise((res, rej) => { const rq = idb.transaction(FICHIERS, 'readonly').objectStore(FICHIERS).get(id); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+      const b = !idb ? memFichiers.get(id) : await new Promise((res, rej) => { const rq = idb.transaction(FICHIERS, 'readonly').objectStore(FICHIERS).get(id); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
       if (!b) return null;
       const u = URL.createObjectURL(b); urls.set(id, u); return u;
     },
