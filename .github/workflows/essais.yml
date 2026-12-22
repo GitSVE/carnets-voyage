@@ -1,0 +1,18 @@
+# Rejoue les essais de l'appli à chaque envoi. Si l'un échoue, GitHub prévient par e-mail.
+# Envoyer d'abord une nouvelle version sur la branche « essai », puis sur « main » (= mise en ligne) quand tout est vert.
+name: Essais
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  essais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: python3 -m venv /tmp/essais && /tmp/essais/bin/pip install --quiet playwright==1.63.0
+      - run: /tmp/essais/bin/python tests/essais.py

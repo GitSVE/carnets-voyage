@@ -6,44 +6,59 @@ window.CARNETS_LOCAL = true;
   const NOM_BASE = 'carnets-voyage', MAGASIN = 'docs', FICHIERS = 'fichiers';
   let mem = new Map();          // chemin -> données
   const ecouteurs = new Set();  // { col, ordre, cb }
-  let pret = null, idb = null;
+  let pret = null, idb = null, ouverture = null;
 
   function ouvrir() {
     return new Promise((res, rej) => {
-      const r = indexedDB.open(NOM_BASE, 2);
+      const r = indexedDB.open(NOM_BASE, 2), t = setTimeout(() => rej(new Error('Le stockage ne répond pas')), 8000);
       r.onupgradeneeded = () => {
         const b = r.result;
         if (!b.objectStoreNames.contains(MAGASIN)) b.createObjectStore(MAGASIN);
         if (!b.objectStoreNames.contains(FICHIERS)) b.createObjectStore(FICHIERS);
       };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
+      r.onsuccess = () => { clearTimeout(t); res(r.result); };
+      r.onerror = () => { clearTimeout(t); rej(r.error); };
     });
   }
-  function demarrer() {
-    if (pret) return pret;
-    pret = (async () => {
+  function connexion() {   // si le système ferme la base (veille, manque de place), elle est rouverte à la prochaine écriture
+    return ouverture ||= ouvrir().then(b => {
+      b.onclose = b.onversionchange = () => { b.close(); if (idb === b) idb = null; };
+      return idb = b;
+    }).finally(() => { ouverture = null; });
+  }
+  async function transaction(magasin, mode) {
+    for (let essai = 0; ; essai++) {
+      const b = idb || await connexion();
+      try { return b.transaction(magasin, mode); }
+      catch (e) { if (essai || e?.name !== 'InvalidStateError') throw e; if (idb === b) idb = null; }
+    }
+  }
+  async function charger() {
+    const tx = await transaction(MAGASIN, 'readonly'), lu = new Map();
+    await new Promise((res, rej) => {
+      const rq = tx.objectStore(MAGASIN).openCursor();
+      rq.onsuccess = () => { const c = rq.result; if (c) { lu.set(c.key, c.value); c.continue(); } else res(); };
+      rq.onerror = () => rej(rq.error);
+    });
+    mem = lu;
+  }
+  function demarrer() {   // échoue si les données sont illisibles : l'appli l'affiche, au lieu de s'ouvrir vide et de perdre la saisie
+    return pret ||= (async () => {
       try { await navigator.storage?.persist?.(); } catch (e) {}
-      try { idb = await ouvrir(); } catch (e) { idb = null; console.warn('Stockage local indisponible : données en mémoire seulement'); return; }
-      await new Promise((res, rej) => {
-        const tx = idb.transaction(MAGASIN, 'readonly'), st = tx.objectStore(MAGASIN);
-        const rq = st.openCursor();
-        rq.onsuccess = () => { const c = rq.result; if (c) { mem.set(c.key, c.value); c.continue(); } else res(); };
-        rq.onerror = () => rej(rq.error);
-      });
+      for (const attente of [300, 1500, 0]) {   // une panne passagère disparaît souvent en réessayant
+        try { return await charger(); }
+        catch (e) { if (!attente) throw e; await new Promise(r => setTimeout(r, attente)); }
+      }
     })();
-    return pret;
   }
   function erreurTx(tx) { const e = new Error(tx.error?.message || 'Écriture annulée'); if (tx.error?.name === 'QuotaExceededError') e.code = 'quota_exceeded'; return e; }
-  const memFichiers = new Map();
-  function persister(chemin, val, magasin = MAGASIN) {
-    if (!idb) { if (magasin === FICHIERS) { if (val === undefined) memFichiers.delete(chemin); else memFichiers.set(chemin, val); } return Promise.resolve(); }
+  async function persister(chemin, val, magasin = MAGASIN) {
+    const tx = await transaction(magasin, 'readwrite');
     return new Promise((res, rej) => {
-      const tx = idb.transaction(magasin, 'readwrite'), st = tx.objectStore(magasin);
-      if (val === undefined) st.delete(chemin); else st.put(val, chemin);
       tx.oncomplete = () => res();
-      tx.onerror = () => rej(erreurTx(tx));
-      tx.onabort = () => rej(erreurTx(tx));
+      tx.onabort = () => rej(erreurTx(tx));   // la cause exacte (stockage plein…) n'est connue qu'ici
+      const st = tx.objectStore(magasin);
+      if (val === undefined) st.delete(chemin); else st.put(val, chemin);
     });
   }
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -107,7 +122,8 @@ window.CARNETS_LOCAL = true;
     async url(id) {
       if (urls.has(id)) return urls.get(id);
       await demarrer();
-      const b = !idb ? memFichiers.get(id) : await new Promise((res, rej) => { const rq = idb.transaction(FICHIERS, 'readonly').objectStore(FICHIERS).get(id); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+      const tx = await transaction(FICHIERS, 'readonly');
+      const b = await new Promise((res, rej) => { const rq = tx.objectStore(FICHIERS).get(id); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
       if (!b) return null;
       const u = URL.createObjectURL(b); urls.set(id, u); return u;
     },
@@ -139,9 +155,14 @@ window.CARNETS_LOCAL = true;
     async chercher(nom, viewbox, limite = 1) {   // viewbox : zone des étapes déjà placées, pour lever les ambiguïtés
       const q = new URLSearchParams({ q: nom, format: 'jsonv2', limit: String(limite), 'accept-language': 'fr' });
       if (viewbox) q.set('viewbox', viewbox);
-      const r = await fetch('https://nominatim.openstreetmap.org/search?' + q);
-      if (!r.ok) { const e = new Error('Service indisponible'); e.code = r.status === 429 ? 'rate_limited' : 'error'; throw e; }
-      const j = await r.json();
+      const arret = new AbortController(), t = setTimeout(() => arret.abort(), 15000);   // réseau faible : ne pas chercher sans fin
+      let j;
+      try {
+        const r = await fetch('https://nominatim.openstreetmap.org/search?' + q, { signal: arret.signal });
+        if (!r.ok) { const e = new Error('Service indisponible'); e.code = r.status === 429 ? 'rate_limited' : 'error'; throw e; }
+        j = await r.json();
+      } catch (e) { if (arret.signal.aborted) { e = new Error('Pas de réponse'); e.code = 'timeout'; } throw e; }
+      finally { clearTimeout(t); }
       const resultats = j.map(x => ({ lat: +x.lat, lon: +x.lon, lieu: x.display_name, certitude: 'moyenne' }));
       if (!resultats.length) return { lat: null, lon: null, lieu: '', certitude: 'basse', resultats };
       return { ...resultats[0], resultats };
