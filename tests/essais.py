@@ -422,6 +422,21 @@ def _(nav, base):
     genes = [(a[0], b[0]) for i, a in enumerate(noms) for b in noms[i + 1:] if min(a[2], b[2]) - max(a[1], b[1]) > 1 and min(a[4], b[4]) - max(a[3], b[3]) > 1]; assert not genes, f'noms superposés : {genes}'
     return t
 
+@essai('Urgence et contacts : saisie, appel, WhatsApp, sauvegarde, hors ligne (v0.11.0)')
+def _(nav, base):
+    t = Tel(nav, base); pg = t.pg; t.menu('urgence'); expect(pg.locator('.manque')).to_have_count(4)
+    def saisir(nom, tel, note=''): pg.fill('dialog [name=nom]', nom); pg.fill('dialog [name=tel]', tel); pg.fill('dialog [name=note]', note); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('.ctc', has_text=nom)).to_be_visible()
+    pg.click('.manque [data-type=carte]'); expect(pg.locator('#ctc-aide')).to_contain_text('jamais le numéro de la carte'); saisir('Banque <b>', '+33 1 00 00 00 00'); expect(pg.locator('.manque')).to_have_count(3); expect(pg.locator('.ctc a[href^="https://wa.me"]')).to_have_count(0)
+    pg.click('.manque [data-type=secours]'); saisir('Secours', '112'); pg.click('.tete-f button')
+    t.menu('contacts'); expect(pg.locator('.ctc')).to_have_count(0); pg.click('dialog button.pri[data-a=contact]'); saisir('Marco', '+39 (0)90 000 0000', 'Bateau'); pg.click('dialog button.pri[data-a=contact]'); saisir('Anna', '0039 90 000 0001'); pg.click('dialog button.pri[data-a=contact]'); saisir('Sans indicatif', '090 000 0002')
+    assert pg.locator('.ctc a').evaluate_all('l => l.map(a => a.getAttribute("href"))') == ['tel:003990 0000001'.replace(' ', ''), 'https://wa.me/39900000001', 'tel:+39900000000', 'https://wa.me/39900000000', 'tel:0900000002']
+    pg.locator('.ctc', has_text='Sans indicatif').locator('[data-a=contact]').click(); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('.ctc')).to_have_count(2); assert pg.evaluate('document.documentElement.scrollWidth') <= 390
+    t.accueil()
+    with pg.expect_download() as d: pg.click('[data-a=sauver]')
+    f = TMP / 'contacts.json'; d.value.save_as(f); u = Tel(nav, base, donnees=False); u.restaurer(fichier=f); assert u.lu('')['contacts'] == t.lu('')['contacts'] and len(t.lu('')['contacts']) == 4, 'contacts différents après restauration'
+    u.copie_prete(); u.cx.set_offline(True); u.accueil(); u.pg.click('a.card'); u.menu('urgence'); expect(u.pg.locator('.ctc')).to_have_count(2); assert not t.erreurs, t.erreurs
+    return u
+
 
 # ---------- lancement ----------
 def main():

@@ -343,6 +343,24 @@ details.jour .corps{margin:0;padding:4px 12px 12px}
 .kpis.voy div{padding:8px 12px;align-content:start;line-height:1.3}.kpis.voy b{font-size:22px}.kpis.voy .dates-v{grid-column:1/-1}
 </style>
 
+<style>
+/* urgence et contacts (0.11) */
+dialog.grande{width:min(620px,100vw)}
+body.tel dialog.grande{margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;border:0;border-radius:0}
+dialog.grande form{align-content:start;min-height:100%}
+.tete-f{display:flex;align-items:center;gap:8px}.tete-f h3{flex:1}
+.ctc{display:grid;gap:6px;border-top:1px solid var(--line);padding:12px 0}
+.ctc .h{display:flex;align-items:center;gap:8px}.ctc .h>div{flex:1}
+.ctc b{display:block;overflow-wrap:anywhere}.ctc .s{margin:0;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.ctc .tel{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
+.bs-tel{display:flex;gap:8px;flex-wrap:wrap}
+.btn-l{display:inline-grid;place-items:center;min-height:46px;padding:0 18px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);background:var(--paper);text-decoration:none;font-weight:600}
+.btn-l.pri{background:var(--accent);color:var(--paper)}
+.btn-l.sos{background:var(--ko);border-color:var(--ko);color:var(--paper)}
+.rub{display:grid}.rub h4{margin:10px 0 4px;font-size:16px}
+.manque{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0;color:var(--warn)}
+</style>
+
 <dialog id="dlg"><form method="dialog" id="dlgf"></form></dialog>
 <div id="toast" class="toast" role="status" popover="manual" hidden></div>
 
@@ -367,7 +385,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.10.1';
+const VERSION_APPLI = '0.11.0';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -493,7 +511,7 @@ function rendreAccueil() {
   <h2>Sauvegarde</h2>
   <div class="rangee"><button data-a="sauver" ${downloads ? '' : 'disabled'}>Télécharger une sauvegarde complète</button>
     <label class="chk" style="cursor:pointer"><span style="border:1px solid var(--line);border-radius:6px;padding:8px 14px;background:var(--paper)">Restaurer une sauvegarde</span><input type="file" accept=".json,application/json" id="restaurer" hidden></label></div>
-  <p class="vide" style="font-size:13px">${BUREAU ? '' : 'Les données restent sur ce téléphone. '}La sauvegarde contient voyages, étapes, activités, carnet, dépenses et documents. À la restauration, vous choisissez voyage par voyage.</p>
+  <p class="vide" style="font-size:13px">${BUREAU ? '' : 'Les données restent sur ce téléphone. '}La sauvegarde contient voyages, étapes, activités, carnet, dépenses, contacts et documents. À la restauration, vous choisissez voyage par voyage.</p>
   <p class="vide" id="version" style="font-size:13px">${ligneVersion()}</p>`;
 }
 
@@ -551,7 +569,7 @@ function majVoyage() {
 }
 function menuVoyage() {
   const v = S.voyages.get(S.cur);
-  feuille(titreNet(v.titre), '', [['Modifier le voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Exporter', 'data-a="exporter"']]);
+  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], ['Modifier le voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Exporter', 'data-a="exporter"']]);
 }
 /* jour du voyage : rang depuis le départ (0 = premier jour), et étape où l'on dort ce soir-là */
 function rangDuJour(v) { return v.depart ? Math.round((jour(today(), 0) - jour(v.depart, 0)) / 864e5) : null; }
@@ -1115,6 +1133,65 @@ function dlgDepense(id) {
   majEquiv();
 }
 
+/* ---------- urgence et contacts du voyage (v0.11.0) ---------- */
+/* voyage.contacts : [{ id, type, nom, tel, note }] ; les types de T_URG forment la fiche urgence */
+const T_URG = { secours: ['Secours locaux', ''], assurance: ['Assurance', 'Notez aussi le numéro de contrat.'], ambassade: ['Ambassade', ''], carte: ['Opposition carte', 'Seulement le numéro d\'opposition : jamais le numéro de la carte ni le code.'] };
+const T_CTC = { chauffeur: 'Chauffeur', hebergement: 'Hébergement', guide: 'Guide, excursion', autre: 'Autre' };
+const libType = t => T_URG[t]?.[0] || T_CTC[t] || 'Autre';
+const telNet = t => String(t || '').replace(/\(0\)/g, '').replace(/[^\d+]/g, '');
+const telWa = t => { const n = telNet(t); return n.startsWith('+') ? n.slice(1) : n.startsWith('00') ? n.slice(2) : ''; };   // WhatsApp exige l'indicatif du pays
+const contactsDe = v => v?.contacts || [];
+function boutonsTel(tel, sos, sansWa) {
+  const n = telNet(tel), w = telWa(tel); if (!n) return '';
+  return `<div class="bs-tel"><a class="btn-l ${sos ? 'sos' : 'pri'}" href="tel:${esc(n)}">Appeler</a>${!sansWa && w.length > 7 ? `<a class="btn-l" href="https://wa.me/${esc(w)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<button type="button" data-a="tel-copier" data-tel="${esc(tel)}">Copier</button></div>`;
+}
+const ligneContact = (c, sos, retour) => `<div class="ctc"><div class="h"><div><b>${esc(c.nom)}</b>${c.type in T_URG ? '' : `<p class="s">${esc(libType(c.type))}</p>`}</div><button type="button" class="ico" data-a="contact" data-id="${esc(c.id)}" data-retour="${retour}" aria-label="Modifier ${esc(c.nom)}">${IC.ecrire}</button></div>
+  <span class="tel">${esc(c.tel)}</span>${c.note ? `<p class="s">${esc(c.note).replace(/\n/g, '<br>')}</p>` : ''}${boutonsTel(c.tel, sos, c.type in T_URG)}</div>`;
+function grande(titre, corps) {   // fiche plein écran sur le téléphone
+  ouvrir(`<div class="tete-f"><h3 tabindex="-1" autofocus style="outline:0">${esc(titre)}</h3><button value="annuler" formnovalidate class="ico" aria-label="Fermer">✕</button></div>${corps}`, () => {});
+  dlg.classList.add('grande'); dlg.scrollTop = 0;
+}
+function ficheUrgence() {
+  const C = contactsDe(S.voyages.get(S.cur));
+  grande('Urgence', Object.entries(T_URG).map(([t, [lib]]) => {
+    const l = C.filter(c => c.type === t);
+    return `<section class="rub"><h4>${lib}</h4>${l.map(c => ligneContact(c, t === 'secours', 'urgence')).join('')}${l.length ? '' : `<div class="manque"><span>À compléter</span><button type="button" data-a="contact" data-type="${t}" data-retour="urgence">Ajouter</button></div>`}</section>`;
+  }).join('') + '<div class="btns"><button type="button" data-a="contact" data-type="secours" data-retour="urgence">+ Numéro d\'urgence</button></div>');
+}
+function ficheContacts() {
+  const C = contactsDe(S.voyages.get(S.cur)).filter(c => !(c.type in T_URG)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  grande('Contacts du voyage', `<div>${C.map(c => ligneContact(c, false, 'contacts')).join('') || '<p class="vide">Chauffeurs, guides, hôtels : ajoutez les numéros utiles sur place.</p>'}</div>
+    <div class="btns"><button type="button" class="gauche" data-a="urgence">Numéros d'urgence</button><button type="button" class="pri" data-a="contact" data-type="chauffeur" data-retour="contacts">+ Contact</button></div>`);
+}
+const retourFiche = r => r === 'urgence' ? ficheUrgence() : ficheContacts();
+function dlgContact(id, type, retour) {
+  const v = S.cur, n = !id, c = contactsDe(S.voyages.get(v)).find(x => x.id === id) || { type: type || 'autre', nom: '', tel: '', note: '' };
+  const opts = o => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === c.type ? 'selected' : ''}>${esc(Array.isArray(l) ? l[0] : l)}</option>`).join('');
+  ouvrir(`<h3>${n ? 'Nouveau contact' : 'Modifier le contact'}</h3>
+    <label>Type<select name="type" id="ctc-type"><optgroup label="Contacts">${opts(T_CTC)}</optgroup><optgroup label="Urgence">${opts(T_URG)}</optgroup></select></label>
+    <label>Nom<input name="nom" required autocomplete="off" value="${esc(c.nom)}"></label>
+    <label>Téléphone<input name="tel" type="tel" required autocomplete="off" value="${esc(c.tel)}" placeholder="+63 …"></label>
+    <p class="vide" style="margin:0;font-size:14px">Avec l'indicatif du pays (+63, +33) : l'appel marche partout et WhatsApp est proposé.</p>
+    <label>Note (facultatif)<textarea name="note" rows="2">${esc(c.note || '')}</textarea></label>
+    <p class="vide" id="ctc-aide" style="margin:0;font-size:14px">${esc(T_URG[c.type]?.[1] || '')}</p>
+    <div class="btns">${n ? '' : '<button value="suppr" class="danger gauche" formnovalidate>Supprimer</button>'}<button value="retour" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
+  async (b, f) => {
+    if (b === 'retour') { retourFiche(retour); return false; }
+    if (b === 'suppr') {
+      dlg.close();
+      if (await confirmer(`Supprimer le contact « ${c.nom} » ?`)) await ecrire(() => modifier(cheV(v), x => ({ contacts: (x.contacts || []).filter(y => y.id !== id) })), 'Contact supprimé');
+      retourFiche(retour); return false;
+    }
+    const x = { id: id || rid(), type: f.get('type'), nom: (f.get('nom') || '').trim(), tel: (f.get('tel') || '').trim(), note: (f.get('note') || '').trim() };
+    if (!x.nom) { toast('Indiquez un nom'); return false; }
+    if (telNet(x.tel).replace('+', '').length < 2) { toast('Numéro invalide'); return false; }
+    await ecrire(() => modifier(cheV(v), y => ({ contacts: poserDans(y.contacts, x) })), 'Contact enregistré');
+    retourFiche(x.type in T_URG ? 'urgence' : 'contacts'); return false;
+  });
+}
+async function copierTel(t) { try { await navigator.clipboard.writeText(t); toast('Numéro copié'); } catch (e) { toast('Copie impossible : ' + t); } }
+document.addEventListener('change', ev => { if (ev.target.id === 'ctc-type') $('#ctc-aide').textContent = T_URG[ev.target.value]?.[1] || ''; });
+
 /* ---------- données ---------- */
 const refV = id => db.doc('voyages/' + id), refE = (v, e) => db.doc('voyages/' + v + '/etapes/' + e);
 /* Deux fenêtres peuvent être ouvertes en même temps. Une liste (dépenses, activités, traces, textes du carnet) n'est donc jamais
@@ -1269,13 +1346,13 @@ async function demarrer() {
 /* ---------- dialogues ---------- */
 const dlg = $('#dlg'), dlgf = $('#dlgf');
 function feuille(titre, detail, choix) {   // menu : chaque choix est un bouton data-a, traité comme les autres ; la feuille se ferme d'abord
-  dlgf.onsubmit = ev => ev.preventDefault(); dlg.classList.add('feuille');
+  dlgf.onsubmit = ev => ev.preventDefault(); dlg.classList.remove('grande'); dlg.classList.add('feuille');
   dlgf.innerHTML = `<h3>${esc(titre)}</h3>${detail}<div class="choix-l">${choix.filter(Boolean).map(([lib, attrs, cl = '']) => `<button type="button" class="${cl}" ${attrs}>${esc(lib)}</button>`).join('')}<button type="button" data-a="fermer">Fermer</button></div>`;
   if (!dlg.open) dlg.showModal();
 }
 dlg.addEventListener('click', ev => { if (ev.target === dlg && dlg.classList.contains('feuille')) dlg.close(); });   // toucher à côté ferme le menu
 function ouvrir(html, onSubmit) {
-  dlg.classList.remove('feuille');
+  dlg.classList.remove('feuille', 'grande');
   dlgf.innerHTML = html;
   let enCours = false;   // un double appui n'enregistre pas deux fois
   dlgf.onsubmit = async ev => {
@@ -1293,7 +1370,7 @@ function ouvrir(html, onSubmit) {
 }
 function confirmer(msg, libelle = 'Supprimer') {
   return new Promise(res => {
-    dlg.classList.remove('feuille');
+    dlg.classList.remove('feuille', 'grande');
     dlgf.innerHTML = `<h3>Confirmer</h3><p>${esc(msg)}</p><div class="btns"><button value="non">Annuler</button><button value="oui" class="pri">${esc(libelle)}</button></div>`;
     dlgf.onsubmit = ev => { ev.preventDefault(); dlg.close(); res(ev.submitter?.value === 'oui'); };
     dlg.showModal();
@@ -1889,6 +1966,7 @@ function controler(voyages) {
     if (v.taux !== undefined && !((v.taux = nombre(v.taux)) > 0)) delete v.taux;
     if (v.personnes !== undefined && !(Array.isArray(v.personnes) && v.personnes.length === 2)) delete v.personnes; else if (v.personnes) v.personnes = v.personnes.map(p => String(p ?? ''));
     corriger(v, 'depenses', 'dépense', d => { textes(d, 'cat', 'note', 'devise'); if (d.payeur !== 0 && d.payeur !== 1) d.payeur = nombre(d.payeur) === 1 ? 1 : 0; return (d.montant = nombre(d.montant)) > 0; });
+    corriger(v, 'contacts', 'contact', c => { textes(c, 'type', 'nom', 'tel', 'note'); return !!(c.nom && c.tel); });
     corriger(v, 'regions', 'région', x => { textes(x, 'nom'); lieu(x); return Number.isFinite(x.lat) && Number.isFinite(x.lon); });
     corriger(v, 'encarts', 'encart', x => textes(x, 'titre', 'de', 'a'));
     const m = v.miseEnPage; if (m !== undefined && !(objet(m) && zone(m.vue) && Array.isArray(m.encarts) && m.encarts.every(e => objet(e) && zone(e.zone) && [e.x, e.y, e.w, e.h].every(Number.isFinite)))) delete v.miseEnPage;
@@ -2354,6 +2432,10 @@ document.addEventListener('click', async ev => {
   else if (a === 'onglet') { S.onglet = b.dataset.o; S.lecture = false; S.montrerJour = true; scrollTo(0, 0); rendre(); }
   else if (a === 'vue-itin') { if (S.vueItin !== b.dataset.v) { S.vueItin = b.dataset.v; S.montrerJour = true; scrollTo(0, 0); rendre(); } }
   else if (a === 'menu-voyage') menuVoyage();
+  else if (a === 'urgence') ficheUrgence();
+  else if (a === 'contacts') ficheContacts();
+  else if (a === 'contact') dlgContact(id, b.dataset.type, b.dataset.retour);
+  else if (a === 'tel-copier') copierTel(b.dataset.tel);
   else if (a === 'etape-menu') menuEtape(id);
   else if (a === 'voir-carte') voirSurCarte(id);
   else if (a === 'filtre') { const t = b.dataset.t, x = t === 'payeur' ? Number(b.dataset.v) : b.dataset.v; S.filtre[t] = S.filtre[t] === x ? null : x; majDepenses(); }
