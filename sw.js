@@ -4,9 +4,9 @@
      et chacun est comparé à son empreinte. Une page d'erreur, un fichier coupé ou la page d'accueil d'un wifi ne passent donc pas.
    - Quand tout y est, elle remplace l'ancienne d'un coup et s'affiche à l'ouverture suivante. S'il manque un fichier, l'ancienne reste en place.
    VERSION et FICHIERS sont écrits par tests/version.py : ne pas les modifier à la main. */
-const VERSION = '0.11.0-1fd4e29a';
+const VERSION = '0.12.0-22c5573e';
 const FICHIERS = {
-  'index.html': '33984e0fe1d7dbcdb1f700d8bffce6d0aa86f9fb0a396f558d952ae2f9847fa2',
+  'index.html': 'c70d9b7cf28daa92f57707358ca1d7104a742218bfc446903c19caf704695407',
   'local-db.js': '3184f9a928bc3cbe20734f75d7dc6c1610dfaf2729200a186a67443434790bf1',
   'leaflet.js': 'db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a',
   'leaflet.css': 'a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6',
@@ -18,9 +18,12 @@ const FICHIERS = {
   'jetbrains-mono-latin.woff2': '18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e',
   'jetbrains-mono-latin-ext.woff2': '79bfdab9ba467e26eea4122e6f2567e188dd8a09a8c730d501fc487c4ab99c6e',
   'jetbrains-mono-vietnamese.woff2': '2288795da89dd97e648954b96e22b4501bd85dfc453264460b252f888b582ca2',
-  'manifest.webmanifest': 'f37c2b03f633a52d266bb831d77341985ecf0cfa76c5aec2a70dc73821403127',
+  'manifest.webmanifest': 'fb0ccf079f009701b3e870ec73b5ae83f21916827cf14ca286c9df9e873ad869',
   'icon-192.png': 'c472ba59f8a4120e096c1f21c990f025cb7b6eb430129d41ccbddb405ca290b8',
   'icon-512.png': 'b93c670e9cbe358456ea0291fe0fe23d816792fc9438767f1b88b55fee79a16f',
+  'raccourci-notes.png': '82993610bf57cebf25123807245b6f06b1efdf06f966db7223c9715a17864aa0',
+  'raccourci-photo.png': '5855ca045ab7282b714f5c4f200b859936c6a01455e1df557dbc588d7b4f7f14',
+  'raccourci-convertir.png': 'ac55431ef6bb816cb128a98808caf689ac3b06136bd444af7228b4f76f1143f1',
   'raccourci-depense.png': 'd07af1946e09fb4cba7667d1b4d8ceccbf4b5d817a91e9ab1804fc3a08db821d',
 };
 const PREFIXE = 'carnets-voyage-', CASIER = PREFIXE + VERSION;   // plusieurs applis partagent gitsve.github.io : ne toucher qu'aux casiers de celle-ci

@@ -46,6 +46,45 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "Notes du jour",
+      "short_name": "Notes du jour",
+      "description": "Lire et compléter les notes du jour",
+      "url": "./?action=notes",
+      "icons": [
+        {
+          "src": "raccourci-notes.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Photo du jour",
+      "short_name": "Photo du jour",
+      "description": "Ajouter une photo aux notes du jour",
+      "url": "./?action=photo",
+      "icons": [
+        {
+          "src": "raccourci-photo.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Convertisseur",
+      "short_name": "Convertisseur",
+      "description": "Convertir un prix au taux du jour",
+      "url": "./?action=convertir",
+      "icons": [
+        {
+          "src": "raccourci-convertir.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

@@ -437,6 +437,31 @@ def _(nav, base):
     u.copie_prete(); u.cx.set_offline(True); u.accueil(); u.pg.click('a.card'); u.menu('urgence'); expect(u.pg.locator('.ctc')).to_have_count(2); assert not t.erreurs, t.erreurs
     return u
 
+@essai('Notes du jour et photos : saisie, zoom, sauvegarde, raccourcis, suppression de l\'étape (v0.12.0)')
+def _(nav, base):
+    import datetime
+    d = datetime.date.today() - datetime.timedelta(days=4); t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(voyage(depart=d.isoformat())); photo = TMP / 'photo.png'
+    x = t.cx.new_page(); x.set_viewport_size(dict(width=600, height=900)); x.set_content('<h1>Prix</h1>'); x.screenshot(path=str(photo), scale='css'); x.close()
+    t.ouvrir(); t.menu('notes-jour'); expect(pg.locator('.jnav')).to_contain_text('Palerme'); pg.fill('[data-note]', 'Portail 12'); pg.set_input_files('.prise input[multiple]', [str(photo), str(photo)]); expect(pg.locator('.vigns img')).to_have_count(2); expect(pg.locator('[data-note]')).to_have_value('Portail 12')
+    pg.locator('.vigns button').first.click(); expect(pg.locator('#visio img')).to_be_visible(); pg.click('[data-a=photo-suppr]'); pg.click('[data-a=photo-suppr]'); expect(pg.locator('.vigns img')).to_have_count(1)
+    pg.fill('[data-note]', 'Portail 34'); pg.reload(); attendre(lambda: t.lu('/etapes/e3').get('notes') == {'j1': 'Portail 34'}, 'note perdue en rechargeant'); pg.locator('#vhead').wait_for(); t.onglet('docs'); expect(pg.locator('.docs li')).to_have_count(1)
+    t.accueil()
+    with pg.expect_download() as x: pg.click('[data-a=sauver]')
+    f = TMP / 'notes.json'; x.value.save_as(f); u = Tel(nav, base, donnees=False); u.restaurer(fichier=f); sans = lambda o: {k: {c: v for c, v in d.items() if c not in ('asset', 'vignette')} for k, d in o.items()}; assert sans(u.base_locale()) == sans(t.base_locale()), 'notes différentes après restauration'
+    pg = u.pg; u.copie_prete(); u.cx.set_offline(True); pg.goto(base + '?action=notes'); expect(pg.locator('[data-note]')).to_have_value('Portail 34'); expect(pg.locator('.vigns img')).to_have_count(1); pg.locator('.vigns button').click(); attendre(lambda: pg.evaluate("document.querySelector('#visio img').naturalWidth") == 600, 'photo illisible hors ligne')
+    pg.goto('about:blank'); pg.goto(base + '?action=photo'); pg.set_input_files('.prise.geant input', str(photo)); expect(pg.locator('.vigns img')).to_have_count(2); pg.click('.tete-f button')
+    u.modifier('Palerme'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); attendre(lambda: len(u.base_locale('fichiers')) == 1, 'photos orphelines'); assert not t.erreurs, t.erreurs
+    return u
+
+@essai('Taux du jour et convertisseur : dépenses figées, table, repères, hors ligne (v0.12.0)')
+def _(nav, base):
+    taux = [64]; t = Tel(nav, base, donnees=False); pg = t.pg; pg.route('https://open.er-api.com/**', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*'}, content_type='application/json', body=json.dumps(dict(rates=dict(PHP=taux[0], USD=1.16)))) if taux[0] else r.abort())
+    t.restaurer(voyage()); t.ouvrir(); attendre(lambda: t.lu('')['taux'] == 64, 'taux du jour non repris'); assert t.lu('')['depenses'][0]['taux'] == 60; t.onglet('depenses'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('10,00')); t.depense(640); attendre(lambda: [d['taux'] for d in t.lu('')['depenses']] == [60, 64], 'taux de la dépense'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('20,00'))
+    t.menu('convertir'); pg.fill('#cv-in', '850'); expect(pg.locator('#cv-res')).to_have_text(re.compile('13,28')); expect(pg.locator('#cv-bon')).to_contain_text('62,72'); expect(pg.locator('#cv-table tr')).to_have_count(7)
+    taux[0] = 70; pg.click('[data-a=cv-maj]'); expect(pg.locator('#cv-res')).to_have_text(re.compile('12,14')); expect(pg.locator('#cv-bon')).to_contain_text('68,60'); expect(pg.locator('#cv-table')).to_contain_text('7,14'); taux[0] = 0; pg.click('[data-a=cv-maj]'); expect(pg.locator('#toast')).to_contain_text('dernier taux connu'); assert t.lu('')['taux'] == 70
+    pg.click('[data-a=cv-montants]'); pg.fill('[name=plus]', '350'); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#cv-table')).to_contain_text('5,00'); pg.click('.tete-f button'); assert pg.evaluate('document.documentElement.scrollWidth') <= 390
+    taux[0] = 1; t.menu('dep-regles'); pg.fill('[name=devise]', 'USD'); expect(pg.locator('[name=taux]')).to_have_value('1,16'); pg.click('dialog button[value=annuler]'); t.copie_prete(); t.cx.set_offline(True); pg.goto(base + '?action=convertir'); expect(pg.locator('#cv-taux')).to_contain_text('70,00'); return t
+
 
 # ---------- lancement ----------
 def main():
