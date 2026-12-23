@@ -412,6 +412,16 @@ def _(nav, base):
     t.onglet('itin'); t.modifier('Catane'); pg.click('dialog button[value=placer]'); pg.locator('#carte').click(position=dict(x=150, y=300)); expect(t.fenetre()).to_contain_text('Modifier l\'étape'); expect(pg.locator('[data-v=liste]')).to_have_attribute('aria-pressed', 'true'); pg.click('dialog button[value=annuler]')
     t.etape('Lipari').locator('.num').click(); pg.click('dialog.feuille [data-a=voir-carte]'); t.carte(); return t
 
+@essai('Encarts : aucun nom sur un autre, même masqué sur la grande carte ; noms sans les nuits (v0.10.1)')
+def _(nav, base):
+    L = [('Rizières', 16.9130, 121.0570), ('Cascade', 16.9560, 121.0980), ('Village', 16.9750, 121.1250), ('Grottes', 17.0840, 120.9010), ('Port', 14.5995, 120.9842)]
+    v = voyage(encarts=[dict(id='c1', titre='Montagne', de='e1', a='e4')], etapes=[dict(id=f'e{i}', ordre=i, nom=x, lat=a, lon=o, nuits=2, arrivee='terre', transit=False, quoi='', etiquette='aucune' if i in (2, 3) else 'gauche', hebergement='', jours=[], depart='') for i, (x, a, o) in enumerate(L, 1)])
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(v); t.ouvrir(); t.carte(); pg.wait_for_timeout(500)
+    noms = pg.evaluate("() => [...document.querySelectorAll('.flot .lbl')].filter(e => getComputedStyle(e).visibility !== 'hidden').map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [e.textContent, r.left, r.right, r.top + 3, r.bottom - 3]; })")
+    assert len(noms) == 4 and not any('· 2' in x[0].replace('\xa0', ' ')[4:] for x in noms), noms
+    genes = [(a[0], b[0]) for i, a in enumerate(noms) for b in noms[i + 1:] if min(a[2], b[2]) - max(a[1], b[1]) > 1 and min(a[4], b[4]) - max(a[3], b[3]) > 1]; assert not genes, f'noms superposés : {genes}'
+    return t
+
 
 # ---------- lancement ----------
 def main():

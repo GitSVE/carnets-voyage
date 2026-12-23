@@ -91,8 +91,8 @@ a.card:hover{border-color:var(--accent)}
 .encart .et-t{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .encart .et-t span{letter-spacing:.05em}
 .encart .mini{height:260px;background:var(--sea)}
-.nb{display:grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:11px;cursor:pointer;background:var(--fg);color:var(--paper);font:500 12px/1 var(--mono);border:2px solid var(--paper)}
-.pt{display:block;width:12px;height:12px;border-radius:50%;background:var(--fg);border:2px solid var(--paper);cursor:pointer}.pt.ann{background:var(--paper);border:1.5px dashed var(--muted)}.pt.on{background:var(--accent);transform:scale(1.3)}
+.nb{display:grid;place-items:center;min-width:20px;height:20px;padding:0 4px;border-radius:10px;cursor:pointer;background:var(--fg);color:var(--paper);font:500 12px/1 var(--mono);border:2px solid var(--paper)}
+.pt{display:block;width:10px;height:10px;border-radius:50%;background:var(--fg);border:2px solid var(--paper);cursor:pointer}.pt.ann{background:var(--paper);border:1.5px dashed var(--muted)}.pt.on{background:var(--accent);transform:scale(1.3)}
 .nb.ann{background:var(--paper);color:var(--muted);border:1px dashed var(--muted)}.nb.on{background:var(--accent);transform:scale(1.15)}
 .encart.on{outline:2px solid var(--accent)}
 .lignes-encart{display:grid;gap:10px}
@@ -367,7 +367,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.10.0';
+const VERSION_APPLI = '0.10.1';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -524,9 +524,9 @@ function rendreVoyage(id) {
       ${itin ? `<div class="grid">
         ${avecCarte ? `<div class="gauche" id="gauche"><div class="mapbox" id="mapbox"><div id="bandeau"></div><div class="cadre" id="cadre"><div id="carte" role="img" aria-label="Carte de l'itinéraire"></div>${BUREAU ? '' : '<div id="calque"></div>'}</div>
           <div class="legend" aria-hidden="true">
-            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--terre)" stroke-width="2.6" stroke-linecap="round"/></svg>Route</span>
-            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--bateau)" stroke-width="2.6" stroke-dasharray="2 6" stroke-linecap="round"/></svg>Bateau</span>
-            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--vol)" stroke-width="2" stroke-dasharray="9 7"/></svg>Avion</span>
+            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--terre)" stroke-width="1.5" stroke-linecap="round"/></svg>Route</span>
+            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--bateau)" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"/></svg>Bateau</span>
+            <span><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--vol)" stroke-width="1.5" stroke-dasharray="9 7"/></svg>Avion</span>
             <span id="leg-gpx" hidden><svg viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--ok)" stroke-width="2"/></svg>Trace GPX</span>
             <span id="leg-act" hidden><svg viewBox="0 0 34 8"><circle cx="17" cy="4" r="3.2" fill="var(--paper)" stroke="var(--fg)" stroke-width="1.4"/></svg>Activité</span></div></div>
           <div id="encarts" class="encarts"></div></div>` : ''}
@@ -752,7 +752,7 @@ function fleche(layer, mode, couleur) {
   if (!svg.querySelector('#' + id)) {
     let defs = svg.querySelector('defs'); if (!defs) { defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs'); svg.prepend(defs); }
     const mk = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-    [['id', id], ['viewBox', '0 0 10 10'], ['refX', '17'], ['refY', '5'], ['markerUnits', 'userSpaceOnUse'], ['markerWidth', '12'], ['markerHeight', '12'], ['orient', 'auto-start-reverse']].forEach(([k, v]) => mk.setAttribute(k, v));
+    [['id', id], ['viewBox', '0 0 10 10'], ['refX', BUREAU ? '23' : '20'], ['refY', '5'], ['markerUnits', 'userSpaceOnUse'], ['markerWidth', '7'], ['markerHeight', '7'], ['orient', 'auto-start-reverse']].forEach(([k, v]) => mk.setAttribute(k, v));
     const tri = document.createElementNS('http://www.w3.org/2000/svg', 'path'); tri.setAttribute('d', 'M0 1L9 5L0 9z'); tri.setAttribute('fill', couleur);
     mk.append(tri); defs.append(mk);
   }
@@ -768,9 +768,9 @@ function traces(groupe, liste, st) {
 }
 const nomCourt = n => String(n || '').replace(/\s*\(.*\)/, '');
 function nomEtiquette(x) {   // nom affiché sur la carte ; sur le téléphone, précédé du numéro d'étape
-  if (BUREAU) return nomCourt(x.e.nom) + (x.nuits.some(k => k > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : '');
-  const ins = t => t.replace(/ /g, '\u00a0');   // le numéro et les nuits ne sont jamais coupés en fin de ligne
-  return (x.nums.length ? ins(x.nums.join(', ') + ' · ') : '') + nomCourt(x.e.nom) + (x.nuits.some(k => k > 0) ? ' ' + ins('· ' + x.nuits.join(' + ') + ' n') : '');
+  if (BUREAU) return nomCourt(x.e.nom);
+  const ins = t => t.replace(/ /g, '\u00a0');   // le numéro n'est jamais coupé en fin de ligne
+  return (x.nums.length ? ins(x.nums.join(', ') + ' · ') : '') + nomCourt(x.e.nom);
 }
 function regrouper(lieux, nums) {
   const g = new Map();
@@ -789,7 +789,7 @@ function majCarte(L) {
   couches.clearLayers(); pts = {}; etiquettes = [];
   const lieux = L.filter(e => !e.transit && Number.isFinite(e.lat) && Number.isFinite(e.lon));
   const actifs = lieux.filter(e => e.statut !== 'annule');
-  const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
+  const st = { terre: { color: col('--terre'), weight: 1.5 }, bateau: { color: col('--bateau'), weight: 1.5, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 1.5, dashArray: '9 7' } };
   const fg = col('--fg'), paper = col('--paper'), muted = col('--muted'), ok = col('--ok'), acc = col('--accent');
   let nGpx = 0, nAct = 0;
   L.filter(e => e.statut !== 'annule').forEach(e => isoler('traces de ' + e.nom, () => (e.traces || []).forEach(t => { if (t.pts?.length > 1) { LF.polyline(t.pts, { color: ok, weight: 2, opacity: .9, interactive: false }).addTo(couches); nGpx++; } })));
@@ -801,8 +801,8 @@ function majCarte(L) {
   })));
   const lg = $('#leg-gpx'), la = $('#leg-act'); if (lg) lg.hidden = !nGpx; if (la) la.hidden = !nAct;
   regrouper(lieux, numeros(L)).forEach(x => isoler(x.e.nom, () => {
-    const n = x.nums.join('·') || '×', w = BUREAU ? 14 + 7.5 * n.length : 12, g = x.etiquette === 'gauche';
-    const m = LF.marker([x.e.lat, x.e.lon], { keyboard: false, icon: LF.divIcon({ className: '', html: BUREAU ? `<span class="nb${x.annule ? ' ann' : ''}">${esc(n)}</span>` : `<span class="pt${x.annule ? ' ann' : ''}"></span>`, iconSize: [w, BUREAU ? 22 : 12], iconAnchor: [w / 2, BUREAU ? 11 : 6] }) }).addTo(couches);
+    const n = x.nums.join('·') || '×', w = BUREAU ? 12 + 7.5 * n.length : 10, g = x.etiquette === 'gauche';
+    const m = LF.marker([x.e.lat, x.e.lon], { keyboard: false, icon: LF.divIcon({ className: '', html: BUREAU ? `<span class="nb${x.annule ? ' ann' : ''}">${esc(n)}</span>` : `<span class="pt${x.annule ? ' ann' : ''}"></span>`, iconSize: [w, BUREAU ? 20 : 10], iconAnchor: [w / 2, BUREAU ? 10 : 5] }) }).addTo(couches);
     const long = nomEtiquette(x);
     m.bindTooltip(esc(long), { permanent: true, direction: g ? 'left' : 'right', offset: [g ? -(w / 2 + 3) : w / 2 + 3, 0], className: 'lbl' + (x.etiquette === 'aucune' ? ' cache' : '') });
     const ids = x.ids;
@@ -881,7 +881,7 @@ function majEncarts(L) {
   sigEnc = sig;
   minis.forEach(oterCarte); minis = [];
   box.innerHTML = encs.map(enc => `<div class="encart" id="enc-${esc(enc.id)}"><div class="et-t">${esc(enc.titre || 'Encart')}<span>${esc(membres(L, enc).map(e => nums[e.id]).filter(Boolean).join(' · '))}</span></div><div class="mini" role="img" aria-label="${esc(enc.titre || 'Encart')}"></div></div>`).join('');
-  const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
+  const st = { terre: { color: col('--terre'), weight: 1.5 }, bateau: { color: col('--bateau'), weight: 1.5, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 1.5, dashArray: '9 7' } };
   encs.forEach((enc, k) => {
     const m = membres(L, enc), el = box.children[k]?.querySelector('.mini'); if (!el) return;
     if (!m.length) { el.innerHTML = '<p class="vide" style="padding:14px">Aucune étape placée dans ce groupe.</p>'; return; }
@@ -890,8 +890,8 @@ function majEncarts(L) {
     fond(mm);
     const grp = LF.layerGroup().addTo(mm); traces(grp, m, st);
     regrouper(m, nums).forEach(x => {
-      const mk = LF.marker([x.e.lat, x.e.lon], { icon: LF.divIcon({ className: '', html: `<span class="nb">${esc(x.nums.join('·'))}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(mm);
-      mk.bindTooltip(esc(nomCourt(x.e.nom)) + (x.nuits.some(n => n > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : ''), { permanent: true, direction: 'right', offset: [12, 0], className: 'lbl' });
+      const mk = LF.marker([x.e.lat, x.e.lon], { icon: LF.divIcon({ className: '', html: `<span class="nb">${esc(x.nums.join('·'))}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(mm);
+      mk.bindTooltip(esc(nomCourt(x.e.nom)), { permanent: true, direction: 'right', offset: [12, 0], className: 'lbl' });
       mk.on('click', () => selection(x.ids[0]));
     });
     minis.push(mm);
@@ -2093,7 +2093,7 @@ function majFlots(L) {
     sigFlots = sig;
     flots.forEach(f => { oterCarte(f.map); f.el.remove(); }); flots = [];
     const lieux = lieuxActifs(L), nums = numeros(L);
-    const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
+    const st = { terre: { color: col('--terre'), weight: 1.5 }, bateau: { color: col('--bateau'), weight: 1.5, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 1.5, dashArray: '9 7' } };
     E.forEach(enc => {
       const el = document.createElement('div'); el.className = 'flot'; el.dataset.id = enc.id;
       el.innerHTML = `<div class="flot-c"></div><div class="flot-o"><button type="button" data-f="zone" title="Modifier la zone" aria-label="Modifier la zone">⌖</button><button type="button" data-f="suppr" title="Retirer l'encart" aria-label="Retirer l'encart">✕</button></div><span class="poignee" data-f="taille" aria-hidden="true"></span>`;
@@ -2102,8 +2102,8 @@ function majFlots(L) {
       fond(mm);
       const grp = LF.layerGroup().addTo(mm); traces(grp, lieux, st);
       regrouper(lieux, nums).forEach(x => {
-        const w = 12;
-        LF.marker([x.e.lat, x.e.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: '<span class="pt"></span>', iconSize: [w, 12], iconAnchor: [w / 2, 6] }) }).addTo(mm)
+        const w = 10;
+        LF.marker([x.e.lat, x.e.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: '<span class="pt"></span>', iconSize: [w, w], iconAnchor: [w / 2, w / 2] }) }).addTo(mm)
           .bindTooltip(esc(nomEtiquette(x)), { permanent: true, direction: x.etiquette === 'gauche' ? 'left' : 'right', offset: [x.etiquette === 'gauche' ? -(w / 2 + 3) : w / 2 + 3, 0], className: 'lbl' + (x.etiquette === 'aucune' ? ' cache' : '') });
       });
       flots.push({ id: enc.id, el, map: mm });
@@ -2164,7 +2164,7 @@ function desencombrerMini(m) {   // encarts : tous les noms restent visibles ; c
       st.width = Math.ceil(lignes + pad + 1) + 'px';
     }
     const cs = getComputedStyle(el), r = el.getBoundingClientRect(), lw = r.width, h = r.height - Math.max(0, parseFloat(cs.lineHeight) - parseFloat(cs.fontSize) || 0);   // h : hauteur du texte lui-même
-    Object.assign(x, { m0: parseFloat(cs.marginLeft) || 0, x1: r.left - box.left, lw, h, essais: [] });
+    Object.assign(x, { m0: parseFloat(cs.marginLeft) || 0, x1: r.left - box.left, cale: p.y - (r.top + r.height / 2 - box.top), lw, h, essais: [] });
     const cotes = [Math.max(p.x + w / 2 - 1, Math.min(p.x + w / 2 + 3, box.width - lw - 3)), Math.min(p.x - w / 2 + 1, Math.max(p.x - w / 2 - 3, lw + 3)) - lw]; if (x.x1 < p.x) cotes.reverse();
     for (let d = 0; d <= 60; d += 6) for (const dy of d ? [-d, d] : [0]) {   // à droite ou à gauche du point, de plus en plus haut ou bas ; ou au-dessus, au-dessous
       cotes.forEach((x0, k) => x.essais.push({ x0, dy, prix: d * 2 + k }));
@@ -2184,7 +2184,7 @@ function desencombrerMini(m) {   // encarts : tous les noms restent visibles ; c
   };
   items.forEach(x => { x.choix = meilleure(x); });
   for (let tour = 0; tour < 5 && items.some(x => x.choix.serre); tour++) items.forEach(x => { x.choix = meilleure(x); });   // des noms se gênent : chacun est replacé en connaissant la place des autres
-  items.forEach(({ el, m0, x1, choix }) => { el.style.marginLeft = (m0 + choix.x0 - x1) + 'px'; el.style.marginTop = choix.dy + 'px'; });
+  items.forEach(({ el, m0, x1, cale, choix }) => { el.style.marginLeft = (m0 + choix.x0 - x1) + 'px'; el.style.marginTop = (cale + choix.dy) + 'px'; });   // cale : un nom masqué sur la carte, ou passé sur deux lignes, n'est pas centré par Leaflet sur son point
 }
 function liaisons() {   // trait pointillé entre chaque zone et son encart
   const calque = $('#calque'); if (!calque || !carte) return;
