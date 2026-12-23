@@ -1,7 +1,7 @@
 /* Ne touche qu'à ses propres caches (plusieurs applis partagent gitsve.github.io). */
 /* Hors ligne : l'app et le fond de carte sont mis en cache à l'installation. */
-const VERSION = 'carnets-voyage-v16';
-const COQUILLE = ['./', 'index.html', 'manifest.webmanifest', 'local-db.js', 'leaflet.js', 'leaflet.css', 'topojson-client.min.js', 'terres.json', 'lignes.json', 'icon-192.png', 'icon-512.png', 'raccourci-depense.png'];
+const VERSION = 'carnets-voyage-v17';
+const COQUILLE = ['./', 'index.html', 'manifest.webmanifest', 'local-db.js', 'leaflet.js', 'leaflet.css', 'terres.json', 'lignes.json', 'icon-192.png', 'icon-512.png', 'raccourci-depense.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(COQUILLE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('carnets-voyage-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

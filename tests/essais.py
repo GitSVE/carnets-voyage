@@ -5,7 +5,7 @@ GitHub les rejoue à chaque envoi (.github/workflows/essais.yml).
 
 Un essai par défaut déjà rencontré : après chaque correction, en ajouter un. Le voyage est fictif.
 """
-import base64, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, traceback
+import base64, functools, http.server, json, math, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, traceback
 from playwright.sync_api import expect, sync_playwright
 
 DEPOT = pathlib.Path(__file__).resolve().parent.parent
@@ -48,7 +48,7 @@ class Tel:
         self.accueil(); self.pg.set_input_files('#restaurer', str(f))
         if choix: self.pg.check(f'dialog input[value={choix}]')
         self.pg.click('dialog button.pri[value=ok]'); expect(self.pg.locator('#toast')).to_contain_text(re.compile('restaurés?( |$)'))
-    def accueil(self): self.pg.goto(self.base + '#'); self.pg.locator('[data-a=sauver]:not([disabled])').wait_for()   # accueil entièrement chargé
+    def accueil(self): self.pg.goto('about:blank'); self.pg.goto(self.base + '#'); self.pg.locator('[data-a=sauver]:not([disabled])').wait_for()   # toujours une page neuve : ni message ni fenêtre de l'essai d'avant
     def ouvrir(self, id='essai'):
         self.pg.goto(self.base + '#v-' + id); self.pg.locator('li.et').first.wait_for()
     def onglet(self, nom): self.pg.click(f'[data-o={nom}]')
@@ -221,11 +221,14 @@ def _(nav, base):
     photo = lambda n: dict(id=f'p{n}', nom=f'p{n}.png', type='image/png', taille=400000, cree=n, data='data:image/png;base64,' + base64.b64encode(os.urandom(400000)).decode())
     ancien, neuf = voyage(titre='Ancien', docs=[photo(n) for n in range(4)]), voyage(titre='Nouveau', docs=[photo(n) for n in range(3)]); neuf['etapes'] = neuf['etapes'][2:] + [dict(neuf['etapes'][0], id='z', nom='Ajoutée')]
     f = TMP / 'neuf.json'; f.write_text(json.dumps(dict(app='carnets-de-voyage', version=2, le='2030-01-01', voyages=[neuf]))); t = Tel(nav, base, donnees=False); t.restaurer(ancien); pg = t.pg; vus = []
-    for ms in (0, 15, 40, 80, 150, 300, 800):
-        t.accueil(); pg.set_input_files('#restaurer', str(f)); pg.check('dialog input[value=ecraser]'); pg.evaluate("setTimeout(() => document.querySelector('dialog button.pri[value=ok]').click())"); pg.wait_for_timeout(ms); pg.goto('about:blank'); t.accueil()
+    for ms in (0, 15, 40, 80, 150, 300, None):   # None : sans coupure
+        t.accueil(); pg.set_input_files('#restaurer', str(f)); pg.check('dialog input[value=ecraser]'); pg.evaluate("setTimeout(() => document.querySelector('dialog button.pri[value=ok]').click())")
+        if ms is None: expect(pg.locator('#toast')).to_have_text('1 voyage restauré')
+        else: pg.wait_for_timeout(ms)
+        pg.goto('about:blank'); t.accueil()
         d = t.base_locale(); etat = (d['voyages/essai']['titre'], sum('/etapes/' in k for k in d), sum('/docs/' in k for k in d), len(t.base_locale('fichiers'))); vus.append(etat[0]); assert etat in (('Ancien', 8, 4, 4), ('Nouveau', 7, 3, 3)), f'coupure à {ms} ms : voyage abîmé {etat}'
         if etat[0] == 'Nouveau': t.restaurer(ancien, choix='ecraser')
-    assert vus[-1] == 'Nouveau', 'la restauration ne va jamais au bout'
+    assert vus[-1] == 'Nouveau', 'restauration annoncée mais pas enregistrée'
     return t
 
 @essai('Fichier de sauvegarde abîmé : le reste est restauré et l\'appli s\'ouvre (v0.9.3)')
@@ -245,6 +248,53 @@ def _(nav, base):   # le téléphone reçoit la nouvelle page avant les autres f
     t.onglet('itin'); t.etape('Lipari').locator('[data-a=act-plier]').click(); pg.click('input[data-act=a1]'); attendre(lambda: t.lu('/etapes/e5')['activites'][0]['fait'], 'activité non cochée')
     t.onglet('carnet'); pg.click('[data-a=tout-deplier]'); pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Palerme'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Palerme'], 'texte non enregistré')
     pg.click('[data-a=modif-voyage]'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale(), 'restes après suppression'
+    return t
+
+def etapes(*L): return [dict(id=f'e{i}', ordre=i, nom=n, lat=la, lon=lo, nuits=1, arrivee='terre', transit=False, quoi='', etiquette='', hebergement='', jours=[], depart='') for i, (n, la, lo) in enumerate(L, 1)]
+ISLANDE = etapes(('Reykjavik', 64.15, -21.94), ('Vik', 63.42, -19.01), ('Akureyri', 65.68, -18.09), ('Egilsstaðir', 65.27, -14.39))
+POINTS = "() => { const c = document.querySelector('#calque').getBoundingClientRect(); return [...document.querySelectorAll('#carte .pt')].map(e => { const r = e.getBoundingClientRect(); return [(r.left + r.width / 2 - c.left) / c.width, (r.top + r.height / 2 - c.top) / c.height]; }); }"   # place des étapes dans le cadre 9:16, de 0 à 1
+
+@essai('Fond de carte : ni fausse bande de terre, ni erreur en quittant pendant un zoom (v0.9.4)')
+def _(nav, base):
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(voyage(encarts=[], etapes=ISLANDE)); t.ouvrir(); t.carte(); pg.wait_for_timeout(300)
+    terre = lambda x, y: pg.evaluate("([x, y]) => { const c = document.querySelector('#carte').getBoundingClientRect(), p = document.querySelector('#carte .leaflet-fond-pane path'); return p.isPointInFill(new DOMPoint(c.left + x * c.width, c.top + y * c.height).matrixTransform(p.getScreenCTM().inverse())); }", [x, y])
+    assert terre(.5, .5) and not terre(.5, .1) and not terre(.5, .9), 'la mer et la terre sont inversées autour de l\'Islande'
+    for _ in range(3): pg.click('.leaflet-control-zoom-in'); pg.wait_for_timeout(60); t.onglet('bilan'); pg.wait_for_timeout(400); t.onglet('itin'); t.carte()
+    return t
+
+@essai('Mise en page : le cadrage en cours est gardé en ajoutant un encart et en plein écran (v0.9.4)')
+def _(nav, base):
+    t = Tel(nav, base); pg = t.pg; t.carte(); pg.click('button[title^="Mise en page"]'); pg.click('.leaflet-control-zoom-in'); pg.wait_for_timeout(600); choisi = pg.evaluate(POINTS)
+    garde = lambda: max(abs(a - b) for p, q in zip(choisi, pg.evaluate(POINTS)) for a, b in zip(p, q)) < .01
+    pg.click('[data-a=mep-ajout]'); pg.check('dialog input[value=e7]'); pg.click('dialog button.pri[value=ok]'); pg.click('[data-a=mep-zone-ok]'); expect(pg.locator('.flot')).to_have_count(2); attendre(garde, 'cadrage perdu en ajoutant un encart', 3)
+    for ou in ('en plein écran', 'en quittant le plein écran'): pg.locator('.btn-plein').first.click(); pg.wait_for_timeout(300); attendre(garde, f'cadrage perdu {ou}', 3)
+    pg.click('[data-a=mep-ok]'); attendre(lambda: 'miseEnPage' in t.lu(''), 'mise en page non enregistrée'); pg.reload(); t.carte(); attendre(garde, 'cadrage perdu après rechargement', 3)
+    return t
+
+@essai('Noms entiers et étapes visibles sur la carte, même avec une seule étape (v0.9.4)')
+def _(nav, base):
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(voyage(), voyage(id='islande', encarts=[], etapes=ISLANDE), voyage(id='seule', encarts=[], etapes=ISLANDE[:1]))
+    for id in ('essai', 'islande', 'seule'):
+        t.ouvrir(id); t.carte(); pg.click('button[title^="Revenir au cadrage"]'); pg.wait_for_timeout(500)
+        coupes = pg.evaluate("() => { const c = document.querySelector('#carte').getBoundingClientRect(); return [...document.querySelectorAll('#carte .lbl')].filter(e => getComputedStyle(e).visibility !== 'hidden').filter(e => { const r = e.getBoundingClientRect(); return r.left < c.left - 1 || r.right > c.right + 1; }).map(e => e.textContent); }")
+        assert not coupes, f'noms coupés par le bord : {coupes}'; assert all(0 < x < 1 and 0 < y < 1 for x, y in pg.evaluate(POINTS)), f'{id} : étape hors du cadre'
+        caches = pg.evaluate("() => [...document.querySelectorAll('#carte .pt')].filter(e => { const r = e.getBoundingClientRect(); return [...document.querySelectorAll('.flot')].some(f => { const q = f.getBoundingClientRect(); return r.left > q.left && r.right < q.right && r.top > q.top && r.bottom < q.bottom; }); }).length"); assert not caches, f'{caches} étape(s) sous un encart'
+    return t
+
+@essai('Photos : une petite vignette, gardée avec le document (v0.9.4)')
+def _(nav, base):
+    photo = DEPOT / 'icon-512.png'; ancienne = dict(id='p1', nom='ancienne.png', type='image/png', taille=1, cree=2, data='data:image/png;base64,' + base64.b64encode(photo.read_bytes()).decode())
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(voyage(docs=[ancienne])); t.ouvrir(); t.onglet('docs'); champ = pg.locator('#doc-in').element_handle(); vignettes = pg.locator('.docs .ic img[src^="data:image/jpeg"]'); expect(vignettes).to_have_count(1)
+    attendre(lambda: 'vignette' in t.lu('/docs/p1'), 'vignette non gardée'); champ.set_input_files(str(photo)); expect(vignettes).to_have_count(2)   # la liste a été redessinée pendant le choix du fichier
+    attendre(lambda: sum('vignette' in d for d in t.base_locale().values()) == 2, 'vignettes non gardées')
+    assert max(len(d.get('vignette', '')) for d in t.base_locale().values()) < 20000, 'vignette trop lourde'
+    return t
+
+@essai('Grosse trace GPX : les 800 points qui comptent le plus (v0.9.4)')
+def _(nav, base):
+    f = TMP / 'marche.gpx'; f.write_text('<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Etna &amp; retour</name><trkseg>' + ''.join(f'<trkpt lat="{37.7 + i * 2e-6 + .01 * math.sin(i / 90):.6f}" lon="{15 + .01 * math.cos(i / 55):.6f}"><ele>1</ele></trkpt>' for i in range(20000)) + '</trkseg></trk></gpx>')
+    t = Tel(nav, base); pg = t.pg; t.modifier('Catane'); pg.set_input_files('#gpx-in', str(f)); expect(pg.locator('#gpx-l')).to_contain_text('Etna & retour · 800 points'); assert len(t.lu('/etapes/e6')['traces'][0]['pts']) == 800
+    pg.click('dialog button[value=annuler]'); expect(pg.locator('#leg-gpx')).to_be_visible()
     return t
 
 

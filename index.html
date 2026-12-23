@@ -236,7 +236,6 @@ button.defaut{position:absolute;width:1px;height:1px;min-height:0;padding:0;bord
 
 <script src="local-db.js"></script>
 <script src="leaflet.js"></script>
-<script src="topojson-client.min.js"></script>
 <script>
 {
 /* ---------- utilitaires ---------- */
@@ -256,7 +255,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.9.3';
+const VERSION_APPLI = '0.9.4';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -306,7 +305,7 @@ let db = null, downloads = null, sample = null, assets = null;
 const BUREAU = !window.CARNETS_LOCAL, LIB = BUREAU ? 'lib/' : '';
 if (!BUREAU) document.body.classList.add('tel');   // artefact de bureau Claude ou appli téléphone
 const S = { voyages: new Map(), etapes: [], cur: null, onglet: 'itin', vue: 'reel', lecture: false, sel: null, charge: { v: false }, docs: [], ouvAct: new Set() };
-let cartePrete = null, unsubEtapes = null, unsubDocs = null, carte = null, couches = null, terres = null, placer = null, pts = {};
+let cartePrete = null, unsubEtapes = null, unsubDocs = null, carte = null, couches = null, placer = null, pts = {};
 
 /* ---------- rendu ---------- */
 function occupe() { const a = document.activeElement; return a && app.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|file|button)$/.test(a.type))); }
@@ -432,9 +431,9 @@ function majListe(L) {
 
 /* ---------- carte ---------- */
 function fermerCarte() {   // libère la carte et ses encarts : chacun garde sinon tout le fond de carte en mémoire
-  flots.forEach(f => f.map.remove()); flots = []; minis.forEach(x => x.remove()); minis = [];
-  if (carte) { carte.remove(); carte = null; }
-  couches = null; zones = null; pts = {}; etiquettes = []; sigEnc = ''; sigFlots = ''; mepAuto = null; mepEdit = null; zoneEdit = null;
+  flots.forEach(f => oterCarte(f.map)); flots = []; minis.forEach(oterCarte); minis = [];
+  if (carte) { oterCarte(carte); carte = null; }
+  couches = null; zones = null; pts = {}; etiquettes = []; cadre = ''; sigEnc = ''; sigFlots = ''; mepAuto = null; mepEdit = null; zoneEdit = null; geste = null;
 }
 async function creerCarte() {
   fermerCarte();
@@ -443,7 +442,9 @@ async function creerCarte() {
   couches = LF.layerGroup().addTo(carte);
   carte.on('click', ev => { if (placer) finirPlacement(ev.latlng); });
   carte.on('moveend resize', desencombrer);
-  if (!BUREAU) { carte.on('move zoom moveend', () => liaisons()); carte.on('resize', () => requestAnimationFrame(posFlots)); }
+  if (!BUREAU) { carte.on('move zoom moveend', () => liaisons()); carte.on('resize', () => requestAnimationFrame(() => {
+    if (carte && !mepCourante()) { cadre = ''; majCarte(liste()); majEncarts(liste()); } else posFlots();   // carte ouverte sans place à l'écran, puis agrandie
+  })); }
   document.body.classList.remove('plein-ecran');
   new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '⛶'; b.title = 'Carte en plein écran'; b.setAttribute('aria-label', 'Carte en plein écran'); LF.DomEvent.disableClickPropagation(b); b.onclick = () => pleinEcran(!$('#mapbox').classList.contains('plein')); return b; } }))({ position: 'topright' }).addTo(carte);
   new (LF.Control.extend({ onAdd() { const b = LF.DomUtil.create('button', 'btn-plein'); b.type = 'button'; b.textContent = '📷'; b.title = 'Image de partage de la carte'; b.setAttribute('aria-label', b.title); LF.DomEvent.disableClickPropagation(b); b.onclick = () => imagePartage(); return b; } }))({ position: 'topright' }).addTo(carte);
@@ -454,23 +455,96 @@ async function creerCarte() {
   const c = carte;
   try { await chargerFond(); } catch (e) { noterErreur('fond de carte', e); }
   if (c !== carte) return;
-  fond(carte);
-  sigEnc = ''; sigFlots = ''; majCarte(liste(), true); majEncarts(liste());
+  [carte, ...minis, ...flots.map(f => f.map)].forEach(fond);   // les encarts sont déjà en place : ils ne sont pas construits deux fois
 }
-let lignes = null;
+/* Fond de carte : 490 000 points (côtes, rivières, frontières), lus une seule fois. Chaque carte, principale ou encart, ne dessine
+   que ceux qu'elle montre, et ne redessine que si la vue change. */
+const monde = {};   // terres, rivieres, frontieres : tracés en coordonnées de carte (0 à 1), chacun avec ses limites
 async function chargerFond() {
-  if (!terres) { const t = await (await fetch(LIB + 'terres.json')).json(); terres = topojson.feature(t, t.objects.land); }
-  if (lignes === null) { try { const t = await (await fetch(LIB + 'lignes.json')).json(); lignes = { fr: topojson.feature(t, t.objects.frontieres), ri: topojson.feature(t, t.objects.rivieres) }; } catch (e) { lignes = false; noterErreur('fond de carte', e); } }
+  const lire = async f => (await fetch(LIB + f)).json();
+  if (monde.pret) return;
+  if (!monde.terres) { const t = await lire('terres.json'); monde.terres = lireTraces(t, t.objects.land, true); }
+  try { const t = await lire('lignes.json'); monde.rivieres = lireTraces(t, t.objects.rivieres); monde.frontieres = lireTraces(t, t.objects.frontieres); } catch (e) { noterErreur('fond de carte', e); }
+  monde.pret = true;   // sans rivières ni frontières si leur fichier manque
 }
-function fond(m) {   // terres, cours d'eau, frontières : sous les tracés
-  if (!m.getPane('fond')) m.createPane('fond').style.zIndex = 350;
-  const o = { interactive: false, pane: 'fond' };
-  if (terres) LF.geoJSON(terres, { ...o, style: { color: col('--coast'), weight: .8, fillColor: col('--land'), fillOpacity: 1 } }).addTo(m);
-  if (lignes) {
-    LF.geoJSON(lignes.ri, { ...o, style: { color: col('--river'), weight: 1.1, opacity: .9 } }).addTo(m);
-    LF.geoJSON(lignes.fr, { ...o, style: { color: col('--border'), weight: 1.2, dashArray: '5 3' } }).addTo(m);
+function lireTraces(topo, objet, ferme) {   // tracés d'un fichier topojson ; ferme : contours de terres
+  const { scale: [kx, ky], translate: [tx, ty] } = topo.transform, listes = [];
+  const arcs = topo.arcs.map(a => {
+    const p = new Float64Array(a.length * 2); let x = 0, y = 0;
+    for (let i = 0; i < a.length; i++) {
+      x += a[i][0]; y += a[i][1];
+      const s = Math.sin(Math.max(-85.0511287798, Math.min(85.0511287798, y * ky + ty)) * Math.PI / 180);
+      p[2 * i] = (x * kx + tx) / 360 + .5; p[2 * i + 1] = .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+    }
+    return p;
+  });
+  const niveaux = { LineString: 0, MultiLineString: 1, Polygon: 1, MultiPolygon: 2 }, ranger = (l, n) => n ? l.forEach(x => ranger(x, n - 1)) : listes.push(l);
+  (objet.geometries || [objet]).forEach(g => { if (g.type in niveaux) ranger(g.arcs, niveaux[g.type]); });
+  return listes.flatMap(l => {   // morceaux mis bout à bout ; leur point commun n'est gardé qu'une fois
+    const p = new Float64Array(l.reduce((n, k) => n + arcs[k < 0 ? ~k : k].length, 4)), b = [Infinity, Infinity, -Infinity, -Infinity]; let n = 0, tour = 0;
+    l.forEach((k, rang) => {
+      const a = arcs[k < 0 ? ~k : k], m = a.length / 2;
+      for (let j = rang ? 1 : 0; j < m; j++) {
+        const q = 2 * (k < 0 ? m - 1 - j : j); let u = a[q] + tour;
+        if (n && Math.abs(u - p[n - 2]) > .5) { const d = u > p[n - 2] ? -1 : 1; tour += d; u += d; }   // passage du 180e méridien : sans cela, une fausse bande de terre traverse toute la carte
+        p[n++] = u; p[n++] = a[q + 1];
+      }
+    });
+    if (ferme && tour) { p[n] = p[n - 2]; p[n + 1] = 1; p[n + 2] = p[0]; p[n + 3] = 1; n += 4; }   // l'Antarctique fait le tour du monde : refermé par le bas de la carte
+    else if (ferme) n -= 2;                                                                       // le dernier point répète le premier
+    for (let i = 0; i < n; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); }
+    const decaler = d => ({ p: p.slice(0, n).map((x, i) => i % 2 ? x : x + d), b: [b[0] + d, b[1], b[2] + d, b[3]] }), d = -Math.floor((b[0] + b[2]) / 2);
+    return b[0] + d < -1e-9 ? [decaler(d), decaler(d + 1)] : b[2] + d > 1 + 1e-9 ? [decaler(d), decaler(d - 1)] : d ? decaler(d) : { p: p.slice(0, n), b };   // à cheval sur le 180e méridien : montré des deux côtés de la carte
+  });
+}
+function traceVisible(traces, ferme, m, B, marge) {   // chemin SVG des tracés visibles sur la carte m, dans le cadre B
+  const s = 256 * 2 ** m.getZoom(), o = m.getPixelOrigin(), C = LF.bounds(B.min.subtract([marge, marge]), B.max.add([marge, marge])), { x: x0, y: y0 } = C.min, { x: x1, y: y1 } = C.max;
+  const u0 = (x0 + o.x) / s, v0 = (y0 + o.y) / s, u1 = (x1 + o.x) / s, v1 = (y1 + o.y) / s, parts = [];
+  for (const { p, b } of traces) {
+    if (b[0] > u1 || b[2] < u0 || b[1] > v1 || b[3] < v0) continue;
+    const q = [], fin = p.length - 2; let ax = NaN, ay = NaN, cote = 0, saute = false, dehors = false;
+    for (let i = 0; i <= fin; i += 2) {
+      const x = Math.round(p[i] * s) - o.x, y = Math.round(p[i + 1] * s) - o.y;
+      if ((x - ax) * (x - ax) + (y - ay) * (y - ay) <= 1 && i < fin) continue;      // trop près du précédent pour se voir
+      const c = (x < x0 ? 1 : x > x1 ? 2 : 0) | (y < y0 ? 4 : y > y1 ? 8 : 0);
+      if (c & cote) { cote &= c; saute = true; ax = x; ay = y; continue; }             // hors du cadre, du même côté que les précédents : seul le dernier compte
+      if (saute) { q.push(LF.point(ax, ay)); saute = false; }
+      q.push(LF.point(x, y)); cote = c; if (c) dehors = true; ax = x; ay = y;
+    }
+    if (saute) q.push(LF.point(ax, ay));
+    if (ferme) { const c = dehors ? LF.PolyUtil.clipPolygon(q, C, true) : q; if (c.length) parts.push(LF.LineUtil.simplify(c, 1)); continue; }
+    let part = null;
+    for (let j = 0; j < q.length - 1; j++) {
+      const g = LF.LineUtil.clipSegment(q[j], q[j + 1], B, j > 0, true); if (!g) continue;
+      part = part || []; part.push(g[0]);
+      if (g[1] !== q[j + 1] || j === q.length - 2) { part.push(g[1]); parts.push(LF.LineUtil.simplify(part, 1)); part = null; }
+    }
   }
+  return LF.SVG.pointsToPath(parts, ferme);
 }
+const Fond = LF.SVG.extend({
+  options: { pane: 'fond' },
+  onAdd() {
+    LF.SVG.prototype.onAdd.call(this);
+    this._traces = [['terres', { stroke: col('--coast'), 'stroke-width': .8, fill: col('--land'), 'fill-rule': 'evenodd' }],
+      ['rivieres', { stroke: col('--river'), 'stroke-width': 1.1, 'stroke-opacity': .9, fill: 'none' }],
+      ['frontieres', { stroke: col('--border'), 'stroke-width': 1.2, 'stroke-dasharray': '5 3', fill: 'none' }]].filter(([nom]) => monde[nom]).map(([nom, style]) => {
+      const e = LF.SVG.create('path'); Object.entries({ 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...style }).forEach(([k, v]) => e.setAttribute(k, v));
+      this._rootGroup.append(e); return { nom, e };
+    });
+    this._updatePaths();
+  },
+  _updatePaths() {   // appelé par Leaflet après chaque déplacement ou zoom
+    const m = this._map, B = this._bounds, vue = [m.getZoom(), m.getPixelOrigin(), B.min, B.max].join();
+    if (vue === this._vue) return; this._vue = vue;
+    this._traces.forEach(({ nom, e }) => e.setAttribute('d', traceVisible(monde[nom], nom === 'terres', m, B, nom === 'terres' ? .8 : 0)));
+  }
+});
+function fond(m) {   // terres, cours d'eau, frontières : sous les tracés
+  if (!monde.pret || m.getPane('fond')) return;
+  m.createPane('fond').style.zIndex = 350; new Fond().addTo(m);
+}
+function oterCarte(m) { m._animatingZoom = false; m.remove(); }   // sinon un zoom en cours se termine sur une carte déjà retirée (erreur de Leaflet)
 function arc(a, b) {
   const [y1, x1] = a, [y2, x2] = b, cx = (x1 + x2) / 2 - (y2 - y1) * .2, cy = (y1 + y2) / 2 + (x2 - x1) * .2, p = [];
   for (let t = 0; t <= 1.0001; t += .05) p.push([(1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2, (1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2]);
@@ -515,7 +589,7 @@ function regrouper(lieux, nums) {
   return [...g.values()].map(x => ({ ...x, texte: (x.nums.length ? x.nums.join(' · ') + ' ' : '') + nomCourt(x.e.nom) + (x.nuits.some(n => n > 0) ? ' · ' + x.nuits.join(' + ') + ' n' : '') }));
 }
 function isoler(quoi, f) { try { f(); } catch (e) { noterErreur('carte, ' + quoi, e); } }   // un élément abîmé ne bloque pas le reste de la carte
-function majCarte(L, forcer) {
+function majCarte(L) {
   if (!carte || !couches) return;
   couches.clearLayers(); pts = {}; etiquettes = [];
   const lieux = L.filter(e => !e.transit && Number.isFinite(e.lat) && Number.isFinite(e.lon));
@@ -539,39 +613,51 @@ function majCarte(L, forcer) {
     const ids = x.ids;
     m.on('mouseover', () => allumer(ids, true)).on('mouseout', () => allumer(ids, false)).on('click', () => { if (!placer) selection(ids[0]); });
     pts[x.ids[0]] = { m, ids, annule: x.annule };
-    etiquettes.push({ m, w, cache: x.etiquette === 'aucune' });
+    etiquettes.push({ m, w, g, cache: x.etiquette === 'aucune' });
   }));
   (S.voyages.get(S.cur)?.regions || []).forEach(r => { if (Number.isFinite(r.lat) && Number.isFinite(r.lon) && r.nom) LF.marker([r.lat, r.lon], { interactive: false, keyboard: false, icon: LF.divIcon({ className: '', html: `<span class="zone">${esc(r.nom)}</span>`, iconSize: null, iconAnchor: [0, 10] }) }).addTo(couches); });
   const sig = S.cur + ':' + lieux.length;
-  if ((forcer || sig !== cadre) && lieux.length) {
+  if (!BUREAU) proposerMep(L);
+  if (sig !== cadre && lieux.length) {
     cadre = sig;
-    const vm = !BUREAU && S.voyages.get(S.cur)?.miseEnPage?.vue;
-    if (vm) carte.fitBounds(bornes(vm), { padding: [0, 0], animate: false });
+    if (!BUREAU && mepCourante()) revenirMep();
     else carte.fitBounds(LF.latLngBounds(lieux.map(e => [e.lat, e.lon])), { padding: [30, 30], maxZoom: 9 });
   }
   requestAnimationFrame(desencombrer);
 }
-/* noms d'étapes : de loin, ceux qui se chevauchent passent en numéros seuls, puis sont masqués */
+/* noms d'étapes : un nom coupé par le bord ou par un encart passe de l'autre côté de son point, sinon au-dessus ou au-dessous ; de loin, ceux qui se chevauchent sont masqués */
 let etiquettes = [];
 function desencombrer() {
   if (!carte) return;
-  const box = carte.getContainer().getBoundingClientRect(), pris = [];
-  etiquettes.forEach(x => { const p = carte.latLngToContainerPoint(x.m.getLatLng()); pris.push({ l: p.x - x.w / 2, r: p.x + x.w / 2, t: p.y - 11, b: p.y + 11 }); });
-  const libre = a => !pris.some(b => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t);
+  const C = carte.getContainer(), W = C.clientWidth, box = C.getBoundingClientRect(), pris = [];
+  etiquettes.forEach(x => { x.p = carte.latLngToContainerPoint(x.m.getLatLng()); pris.push({ l: x.p.x - x.w / 2, r: x.p.x + x.w / 2, t: x.p.y - 11, b: x.p.y + 11 }); });
+  const touche = (a, L) => L.some(b => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t), encs = encartsPoses();
+  const place = el => { const r = el.getBoundingClientRect(); return { l: r.left - box.left - 2, r: r.right - box.left + 2, t: r.top - box.top, b: r.bottom - box.top }; };
+  const poser = (x, g, dx, dy) => { const t = x.m.getTooltip(); t.options.direction = g ? 'left' : 'right'; t.options.offset = LF.point(dx, dy); t.update(); };
   etiquettes.forEach(x => {
     const el = x.m.getTooltip()?.getElement(); if (!el || x.cache) return;
-    el.style.visibility = '';
-    const r0 = el.getBoundingClientRect(), r = { l: r0.left - box.left - 2, r: r0.right - box.left + 2, t: r0.top - box.top, b: r0.bottom - box.top };
-    if (libre(r)) pris.push(r); else el.style.visibility = 'hidden';
+    const e = x.w / 2 + 3, sens = x.g ? -1 : 1, normal = () => poser(x, x.g, sens * e, 0);
+    el.style.visibility = ''; if (x.bouge) { normal(); x.bouge = false; }
+    let r = place(el);
+    const { x: px, y: py } = x.p, coupe = x.g ? r.l < 0 : r.r > W;
+    if (px > 0 && px < W && (coupe || touche(r, encs) && !touche(r, pris)) && !touche({ l: px, r: px, t: py, b: py }, encs)) {
+      const pres = encs.filter(b => b.t < py + 34 && b.b > py - 34), l = (r.r - r.l) / 2, dy = (r.b - r.t) / 2 + 12;   // place libre du côté du bord ou de l'encart
+      const dx = x.g ? Math.max(4, ...pres.filter(b => b.r < px).map(b => b.r + 4)) - px : Math.min(W, ...pres.filter(b => b.l > px).map(b => b.l)) - 4 - px, c = x.g ? Math.max(-l, dx) : Math.min(l, dx);
+      x.bouge = [[-sens * e, 0], [c, -dy], [c, dy], ...(coupe ? [[c, -dy - 18], [c, dy + 18]] : [])].some(([a, b]) => { poser(x, !x.g, a, b); const q = place(el); if (q.l < 0 || q.r > W || q.t < 0 || q.b > C.clientHeight || touche(q, pris) || touche(q, encs)) return false; r = q; return true; });
+      if (!x.bouge) normal();
+    }
+    if (touche(r, pris)) el.style.visibility = 'hidden'; else pris.push(r);
   });
 }
 function pleinEcran(on, viaRetour) {
   const mb = $('#mapbox'); if (!mb || !carte || mb.classList.contains('plein') === on) return;
+  const vue = mepEdit && vueCadre();   // en mise en page, le cadrage en cours est gardé d'un affichage à l'autre
   mb.classList.toggle('plein', on); document.body.classList.toggle('plein-ecran', on);
   const b = mb.querySelector('.btn-plein'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Quitter le plein écran' : 'Carte en plein écran'; b.setAttribute('aria-label', b.title); }
   if (on) history.pushState({ plein: 1 }, ''); else if (!viaRetour && history.state?.plein) history.back();
-  setTimeout(() => { if (!carte) return; carte.invalidateSize(); if (!BUREAU) { cadreCalque(); revenirMep(); posFlots(); } }, 60);
+  setTimeout(() => { if (!carte) return; carte.invalidateSize(); if (!BUREAU) { if (vue) cadrer(vue); else revenirMep(); posFlots(); } }, 60);
 }
+document.fonts?.addEventListener?.('loadingdone', () => { desencombrer(); flots.forEach(f => desencombrerMini(f.map)); });   // polices arrivées après coup : la largeur des noms change
 addEventListener('popstate', () => { if ($('#mapbox')?.classList.contains('plein')) pleinEcran(false, true); });
 function numeros(L) { const m = {}; let i = 0; L.forEach(e => { if (!e.transit && e.statut !== 'annule') m[e.id] = ++i; }); return m; }
 function membres(L, enc) {
@@ -598,7 +684,7 @@ function majEncarts(L) {
   });
   if (sig === sigEnc && box.childElementCount === encs.length) return;
   sigEnc = sig;
-  minis.forEach(x => x.remove()); minis = [];
+  minis.forEach(oterCarte); minis = [];
   box.innerHTML = encs.map(enc => `<div class="encart" id="enc-${esc(enc.id)}"><div class="et-t">${esc(enc.titre || 'Encart')}<span>${esc(membres(L, enc).map(e => nums[e.id]).filter(Boolean).join(' · '))}</span></div><div class="mini" role="img" aria-label="${esc(enc.titre || 'Encart')}"></div></div>`).join('');
   const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
   encs.forEach((enc, k) => {
@@ -1271,50 +1357,59 @@ function listeGpx(e) {
   const T = e.traces || [];
   return T.map((t, k) => `<div><span>${esc(t.nom || 'Trace ' + (k + 1))} · ${t.pts?.length || 0} points</span><button value="gpx-suppr-${esc(t.id ?? k)}" class="danger" formnovalidate>Retirer</button></div>`).join('') || '<span class="vide" style="font-size:13px">Aucune trace.</span>';
 }
-function simplifier(pts, max) {   // Douglas-Peucker, tolérance croissante jusqu'à max points
-  if (pts.length <= max) return pts;
-  const rdp = eps => {
-    const garde = new Uint8Array(pts.length); garde[0] = garde[pts.length - 1] = 1;
-    const pile = [[0, pts.length - 1]];
-    while (pile.length) {
-      const [a, b] = pile.pop(); let dm = 0, im = -1;
-      const [y1, x1] = pts[a], [y2, x2] = pts[b], dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
-      for (let i = a + 1; i < b; i++) {
-        const [y, x] = pts[i]; let t = l2 ? ((x - x1) * dx + (y - y1) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
-        const d = Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy)); if (d > dm) { dm = d; im = i; }
-      }
-      if (dm > eps && im > 0) { garde[im] = 1; pile.push([a, im], [im, b]); }
-    }
-    return pts.filter((_, i) => garde[i]);
+function simplifier(pts, max) {   // garde les points qui comptent le plus : coupe toujours là où l'écart au tracé est le plus grand, jusqu'à max points ou moins de 1 m d'écart
+  const n = pts.length; if (n <= max) return pts;
+  const k = Math.cos(pts[0][0] * Math.PI / 180), X = Float64Array.from(pts, p => p[1] * k), Y = Float64Array.from(pts, p => p[0]);   // un degré de longitude est plus court loin de l'équateur
+  const plusLoin = (a, b) => {   // point le plus éloigné du segment a-b
+    const dx = X[b] - X[a], dy = Y[b] - Y[a], l2 = dx * dx + dy * dy; let d = 0, i = 0;
+    for (let j = a + 1; j < b; j++) { const u = X[j] - X[a], v = Y[j] - Y[a], t = l2 ? Math.max(0, Math.min(1, (u * dx + v * dy) / l2)) : 0, e = (u - t * dx) ** 2 + (v - t * dy) ** 2; if (e > d) { d = e; i = j; } }
+    return { a, b, i, d };
   };
-  let eps = 1e-5, r = rdp(eps);
-  while (r.length > max) { eps *= 2; r = rdp(eps); }
-  return r;
+  const garde = new Uint8Array(n), T = [plusLoin(0, n - 1)]; garde[0] = garde[n - 1] = 1;
+  for (let reste = max - 2; reste > 0; reste--) {
+    let m = 0; T.forEach((t, j) => { if (t.d > T[m].d) m = j; });
+    const { a, b, i, d } = T[m]; if (d <= 1e-10) break;
+    garde[i] = 1; T[m] = plusLoin(a, i); T.push(plusLoin(i, b));
+  }
+  return pts.filter((_, i) => garde[i]);
 }
-function lireGpx(texte) {
-  const x = new DOMParser().parseFromString(texte, 'application/xml');
-  if (x.querySelector('parsererror')) throw new Error('fichier GPX illisible');
-  const nomDe = el => [...el.children].find(c => c.localName === 'name')?.textContent?.trim() || '';
-  const pts = els => [...els].map(p => [Number(p.getAttribute('lat')), Number(p.getAttribute('lon'))]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180);
-  const out = [];
-  [...x.getElementsByTagNameNS('*', 'trk')].forEach(t => { const p = pts(t.getElementsByTagNameNS('*', 'trkpt')); if (p.length > 1) out.push({ nom: nomDe(t), pts: p }); });
-  [...x.getElementsByTagNameNS('*', 'rte')].forEach(t => { const p = pts(t.getElementsByTagNameNS('*', 'rtept')); if (p.length > 1) out.push({ nom: nomDe(t), pts: p }); });
-  return out.map(t => ({ id: rid(), nom: t.nom, pts: simplifier(t.pts, 800).map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]) }));
+async function lireGpx(texte) {   // lecture directe du texte, dix fois plus rapide que de construire tout le document, et par morceaux pour ne pas figer l'écran
+  texte = texte.replace(/<!--[\s\S]*?-->/g, '');
+  if (!/<(?:[\w.-]+:)?gpx[\s>]/.test(texte) || !/<\/(?:[\w.-]+:)?gpx\s*>\s*$/.test(texte)) throw new Error('fichier GPX illisible');
+  const balise = /<(\/?)(?:[\w.-]+:)?(trk|rte|trkpt|rtept|name)(\s[^>]*)?>/g, LAT = /\slat\s*=\s*["']([^"']*)/, LON = /\slon\s*=\s*["']([^"']*)/, out = [];
+  const nombre = (re, t) => { const m = re.exec(t); return m && m[1].trim() ? Number(m[1]) : NaN; };
+  let t = null, dansPoint = false, vus = 0;
+  for (let m; (m = balise.exec(texte));) {
+    const [, fin, nom, att = ''] = m;
+    if (nom === 'trk' || nom === 'rte') t = fin || att.endsWith('/') ? null : out[out.push({ nom: '', pts: [] }) - 1];
+    else if (!t) continue;
+    else if (nom === 'name') {
+      if (fin || dansPoint || t.nom || t.pts.length) continue;
+      const f = texte.indexOf('</', balise.lastIndex), brut = texte.slice(balise.lastIndex, f), cd = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>/.exec(texte.slice(balise.lastIndex, balise.lastIndex + 500));
+      t.nom = (cd ? cd[1] : new DOMParser().parseFromString(brut.replace(/</g, '&lt;'), 'text/html').documentElement.textContent).trim();
+    } else if (fin) dansPoint = false;
+    else {
+      const a = nombre(LAT, att), b = nombre(LON, att); dansPoint = !att.endsWith('/');
+      if (Math.abs(a) <= 90 && Math.abs(b) <= 180) t.pts.push([a, b]);
+      if (++vus % 4000 === 0) await souffler();
+    }
+  }
+  return out.filter(t => t.pts.length > 1).map(t => ({ id: rid(), nom: t.nom, pts: simplifier(t.pts, 800).map(([a, b]) => [+a.toFixed(5), +b.toFixed(5)]) }));
 }
 async function importerGpx(eid, file) {
-  const e = S.etapes.find(x => x.id === eid); if (!e) return;
+  const v = S.cur; if (!S.etapes.some(x => x.id === eid)) return;
   let T;
-  try { T = lireGpx(await file.text()); } catch (err) { noterErreur('trace GPX', err); return toast('Import impossible : ' + err.message); }
+  try { T = await lireGpx(await file.text()); } catch (err) { noterErreur('trace GPX', err); return toast('Import impossible : ' + err.message); }
   if (!T.length) return toast('Aucune trace trouvée dans ce fichier');
   T.forEach(t => { if (!t.nom) t.nom = file.name.replace(/\.gpx$/i, ''); });
   let traces = [];
-  await ecrire(() => modifier(cheE(S.cur, eid), x => ({ traces: traces = [...(x.traces || []), ...T] })), pl(T.length, 'trace') + ' importée' + (T.length > 1 ? 's' : ''));
-  const l = $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
+  await ecrire(() => modifier(cheE(v, eid), x => ({ traces: traces = [...(x.traces || []), ...T] })), pl(T.length, 'trace') + ' importée' + (T.length > 1 ? 's' : ''));
+  const l = $('#gpx-in')?.dataset.e === eid && $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
 }
 async function supprimerGpx(eid, id) {   // id de la trace (ou son rang, si elle n'en a pas)
   let traces = [];
   await ecrire(() => modifier(cheE(S.cur, eid), x => ({ traces: traces = (x.traces || []).filter((t, i) => String(t.id ?? i) !== id) })), 'Trace retirée');
-  const l = $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
+  const l = $('#gpx-in')?.dataset.e === eid && $('#gpx-l'); if (l) l.innerHTML = listeGpx({ traces });
 }
 async function exportGPX() {
   const v = S.voyages.get(S.cur), L = calcul(S.etapes, v.depart).filter(e => e.statut !== 'annule'), nums = numeros(L);
@@ -1350,7 +1445,7 @@ async function imagePartage() {
       const cr = rel(c.getBoundingClientRect());
       ctx.save(); ctx.beginPath(); ctx.rect(cr.x, cr.y, cr.w, cr.h); ctx.clip();
       ctx.fillStyle = cs(c).backgroundColor; ctx.fillRect(cr.x, cr.y, cr.w, cr.h);
-      for (const svg of c.querySelectorAll('svg.leaflet-zoom-animated')) {
+      for (const svg of [...c.querySelectorAll('svg.leaflet-zoom-animated')].sort((x, y) => (parseInt(cs(x.parentElement).zIndex) || 0) - (parseInt(cs(y.parentElement).zIndex) || 0))) {   // dans l'ordre d'affichage : le fond, puis les tracés
         const r = rel(svg.getBoundingClientRect()); if (!r.w || !r.h) continue;
         const cl = svg.cloneNode(true); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('width', r.w); cl.setAttribute('height', r.h); cl.removeAttribute('style');
         const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(cl));
@@ -1389,27 +1484,47 @@ const taille = o => o > 1048576 ? (o / 1048576).toFixed(1).replace('.', ',') + '
 async function urlFichier(id) { return assets?.url ? await assets.url(id) : '/_blob/' + id; }
 function majDocs() {
   const box = $('#docs'); if (!box) return;
-  const D = S.docs;
+  const D = S.docs, choix = $('#doc-in');
   box.innerHTML = `<div class="dep-tete"><span class="vide">Billets, réservations, copies de documents : PDF ou images.${BUREAU ? '' : ' Consultables sans réseau.'}</span>
     ${assets ? `<label class="chk" style="cursor:pointer"><span style="border:1px solid var(--accent);border-radius:6px;padding:8px 14px;background:var(--accent);color:var(--paper);font-weight:600">+ Ajouter des documents</span><input type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif" multiple id="doc-in" hidden></label>` : '<span class="vide">Ajout indisponible dans cette vue.</span>'}</div>
-    ${D.length ? `<ul class="docs">${D.map(d => `<li><span class="ic" data-ic="${esc(d.id)}">${d.type === 'application/pdf' ? 'PDF' : 'IMG'}</span>
+    ${D.length ? `<ul class="docs">${D.map(d => `<li><span class="ic" data-ic="${esc(d.id)}">${/^data:image\//.test(d.vignette) ? `<img alt="" src="${esc(d.vignette)}">` : d.type === 'application/pdf' ? 'PDF' : 'IMG'}</span>
       <div><b>${esc(d.nom)}</b><div class="s">${esc(taille(d.taille || 0))}${d.cree ? ' · ajouté le ' + esc(new Date(d.cree).toLocaleDateString('fr-FR')) : ''}</div></div>
       <div class="bs"><button data-a="doc-ouvrir" data-id="${esc(d.id)}">Ouvrir</button><button data-a="doc-telecharger" data-id="${esc(d.id)}">Télécharger</button><button data-a="doc-renommer" data-id="${esc(d.id)}">Renommer</button><button data-a="doc-suppr" data-id="${esc(d.id)}" class="danger">Supprimer</button></div></li>`).join('')}</ul>` : '<p class="vide">Aucun document pour ce voyage.</p>'}`;
-  D.filter(d => d.type !== 'application/pdf').forEach(async d => {
-    try { const u = await urlFichier(d.asset); const el = box.querySelector(`[data-ic="${CSS.escape(d.id)}"]`); if (u && el) { const im = new Image(); im.alt = ''; im.src = u; el.replaceChildren(im); } } catch (e) {}
-  });
+  if (choix) $('#doc-in')?.replaceWith(choix);   // même champ d'un affichage à l'autre : un fichier en cours de choix n'est pas perdu si la liste change entre-temps
+  completerVignettes();
+}
+/* Une petite image par photo, faite une fois puis gardée avec le document : afficher la photo entière dans 42 px prenait plusieurs secondes et des centaines de Mo */
+async function vignette(photo) {
+  const im = await createImageBitmap(photo, { resizeWidth: 320, resizeQuality: 'medium' }), c = document.createElement('canvas'), n = c.width = c.height = 132, k = Math.max(n / im.width, n / im.height), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, n, n); x.drawImage(im, (n - im.width * k) / 2, (n - im.height * k) / 2, im.width * k, im.height * k); im.close();
+  return c.toDataURL('image/jpeg', .8);
+}
+let vignettesEnCours = false; const vignettesVues = new Set();   // une photo illisible n'est pas réessayée avant la prochaine ouverture
+async function completerVignettes() {   // photos ajoutées avant la v0.9.4, ou restaurées : une à la fois
+  if (vignettesEnCours) return; vignettesEnCours = true;
+  try {
+    for (;;) {
+      const v = S.cur, d = S.onglet === 'docs' && S.docs.find(d => d.type !== 'application/pdf' && !d.vignette && !vignettesVues.has(d.id)); if (!d) break;
+      vignettesVues.add(d.id);
+      try {
+        const u = await vignette(await blobDe(d)), el = document.querySelector(`[data-ic="${CSS.escape(d.id)}"]`);
+        if (el) { const im = new Image(); im.alt = ''; im.src = u; el.replaceChildren(im); }
+        await modifier('voyages/' + v + '/docs/' + d.id, () => ({ vignette: u }));
+      } catch (e) { if (e?.code !== 'not_found') noterErreur('vignette', e); }
+    }
+  } finally { vignettesEnCours = false; }
 }
 async function ajouterDocs(files) {
   if (!assets) return toast('Ajout indisponible dans cette vue');
-  let ok = 0;
+  const v = S.cur; let ok = 0;   // voyage retenu ici : on peut le quitter pendant l'ajout
   for (const f of files) {
     const type = f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : /\.jpe?g$/i.test(f.name) ? 'image/jpeg' : /\.png$/i.test(f.name) ? 'image/png' : '');
     if (!TYPES_DOC.test(type)) { toast(`« ${f.name} » : seuls les PDF et les images sont acceptés`); continue; }
     try {
       toast(`Ajout de « ${f.name} »…`);
-      const r = await assets.upload(f, { type });
+      const [r, u] = await Promise.all([assets.upload(f, { type }), type === 'application/pdf' ? null : vignette(f).catch(() => null)]);
       const id = rid();
-      await ecrire(() => db.doc('voyages/' + S.cur + '/docs/' + id).set({ nom: f.name, type, taille: r.sizeBytes || f.size, asset: r.id, cree: Date.now() }));
+      await ecrire(() => db.doc('voyages/' + v + '/docs/' + id).set({ nom: f.name, type, taille: r.sizeBytes || f.size, asset: r.id, cree: Date.now(), ...(u && { vignette: u }) }));
       ok++;
     } catch (e) { noterErreur('document', e); toast(`« ${f.name} » non ajouté : ` + (e?.code === 'too_large' ? 'fichier trop gros (32 Mo maximum)' : e?.code === 'quota_or_state' || e?.code === 'quota_exceeded' ? 'stockage plein' : e?.message || 'erreur')); }
   }
@@ -1512,7 +1627,7 @@ async function restaurer(file) {
     toast('Restauration en cours…'); etat.textContent = 'Restauration en cours…'; S.restaure = true; await souffler(30);
     const suivi = { entamee: false };
     try {
-      const manque = await remettre(choix, suivi);
+      const manque = await remettre(choix, suivi); vignettesVues.clear();
       toast(pl(choix.length, 'voyage') + ' restauré' + (choix.length > 1 ? 's' : '') + (manque ? ` (${pl(manque, 'document')} non restauré${manque > 1 ? 's' : ''})` : ''));
     } catch (e) {
       noterErreur('restauration', e);
@@ -1638,45 +1753,70 @@ const bornes = b => LF.latLngBounds(b[0], b[1]);
 const versBornes = b => [[+b.getSouth().toFixed(5), +b.getWest().toFixed(5)], [+b.getNorth().toFixed(5), +b.getEast().toFixed(5)]];
 function lieuxActifs(L) { return L.filter(e => !e.transit && e.statut !== 'annule' && Number.isFinite(e.lat) && Number.isFinite(e.lon)); }
 function mepCourante() {   // mise en page affichée : brouillon en cours, sinon enregistrée, sinon proposée
-  if (mepEdit) return mepEdit;
-  const v = S.voyages.get(S.cur);
-  return v?.miseEnPage || mepAuto;
+  return mepEdit || mepEnregistree() || mepAuto;
 }
-function mepProposee(L) {
-  const lieux = lieuxActifs(L); if (!lieux.length || !carte) return null;
-  const vue = LF.latLngBounds(lieux.map(e => [e.lat, e.lon])).pad(.08);
+function mepEnregistree() { const m = S.voyages.get(S.cur)?.miseEnPage; return m?.vue?.flat().filter(Number.isFinite).length === 4 ? m : null; }
+let sigAuto = '';
+function proposerMep(L) {   // mise en page automatique, refaite quand les étapes changent
+  if (!carte || mepEnregistree()) return;
+  const sig = JSON.stringify([S.cur, S.voyages.get(S.cur)?.encarts, L.map(e => [e.id, e.nom, e.lat, e.lon, e.statut, e.etiquette, e.transit, e.nuits])]);
+  if (!mepAuto || sig !== sigAuto) { sigAuto = sig; mepAuto = mepProposee(L); }
+}
+function mepProposee(L) {   // toutes les étapes dans le cadre, et un encart par zone dense
+  const lieux = lieuxActifs(L), T = tailleCadre(); if (!lieux.length || !T.x) return null;
+  const ensemble = LF.latLngBounds(lieux.map(e => [e.lat, e.lon])).pad(.08), seul = ensemble.getNorthEast().equals(ensemble.getSouthWest());
+  const z = Math.min(seul ? 9 : 13, carte.getBoundsZoom(ensemble, false, carte.getSize().subtract(T))), c = milieu(ensemble, z), d = T.divideBy(2);
   const v = S.voyages.get(S.cur);
   let zones = (v.encarts || []).map(enc => membres(L, enc)).filter(m => m.length).map(m => LF.latLngBounds(m.map(e => [e.lat, e.lon])));
   if (!zones.length) {   // zones denses : étapes trop proches à l'échelle de la vue d'ensemble
-    const sz = carte.getSize(), z = carte.getBoundsZoom(vue, false, LF.point(20, 20));
     const uniq = [...new Map(lieux.map(e => [e.lat.toFixed(3) + ',' + e.lon.toFixed(3), e])).values()];
     const P = uniq.map(e => ({ e, p: carte.project([e.lat, e.lon], z) })), grp = P.map((_, i) => i);
     const racine = i => grp[i] === i ? i : (grp[i] = racine(grp[i]));
     for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (P[i].p.distanceTo(P[j].p) < 40) grp[racine(i)] = racine(j);
     const amas = new Map(); P.forEach((x, i) => { const r = racine(i); if (!amas.has(r)) amas.set(r, []); amas.get(r).push(x); });
     zones = [...amas.values()].filter(a => a.length >= 2).sort((a, b) => b.length - a.length).slice(0, 3)
-      .map(a => LF.latLngBounds(a.map(x => [x.e.lat, x.e.lon]))).filter(b => carte.project(b.getNorthEast(), z).distanceTo(carte.project(b.getSouthWest(), z)) < sz.x * .45);
+      .map(a => LF.latLngBounds(a.map(x => [x.e.lat, x.e.lon]))).filter(b => carte.project(b.getNorthEast(), z).distanceTo(carte.project(b.getSouthWest(), z)) < T.x * .45);
   }
-  const mep = { vue: versBornes(vue), encarts: [], auto: true };
+  const mep = { vue: versBornes(LF.latLngBounds(carte.unproject(c.subtract(d), z), carte.unproject(c.add(d), z))), encarts: [], auto: true };   // vue : ce que montre le cadre entier
   zones.forEach(b => { const zb = elargir(b); mep.encarts.push(placerEncart(mep, { id: rid(), zone: versBornes(zb) })); });
   return mep;
+}
+const milieu = (b, z) => carte.project(b.getSouthWest(), z).add(carte.project(b.getNorthEast(), z)).divideBy(2);
+function tailleCadre() { cadreCalque(); const c = $('#calque'); return LF.point(c.clientWidth, c.clientHeight); }   // cadre 9:16, en pixels
+function cadrer(vue) {   // montre exactement cette zone dans le cadre 9:16, quelle que soit la taille de l'écran
+  const b = bornes(vue), marges = carte.getSize().subtract(tailleCadre()), pas = carte.options.zoomSnap;
+  carte.options.zoomSnap = 0;
+  try {
+    const z0 = carte.getBoundsZoom(b, false, marges), q = Math.round(z0 * 4) / 4, z = Math.abs(z0 - q) < .01 ? q : z0;
+    if (Number.isFinite(z)) carte.setView(carte.unproject(milieu(b, z), z), z, { animate: false });
+  } finally { carte.options.zoomSnap = pas; }
 }
 function elargir(b) {   // marge autour des étapes d'une zone (au moins ~6 km)
   const dy = Math.max(b.getNorth() - b.getSouth(), .1), dx = Math.max(b.getEast() - b.getWest(), .1);
   const c = b.getCenter(); return LF.latLngBounds([c.lat - dy * .8, c.lng - dx * .8], [c.lat + dy * .8, c.lng + dx * .8]);
 }
 function hauteurEncart(enc, w) {   // hauteur (fraction du cadre) qui respecte les proportions de la zone
-  const sz = carte.getSize(), z = bornes(enc.zone), a = carte.project(z.getNorthWest(), 8), b = carte.project(z.getSouthEast(), 8);
+  const T = tailleCadre(), z = bornes(enc.zone), a = carte.project(z.getNorthWest(), 8), b = carte.project(z.getSouthEast(), 8);
   const ratio = Math.min(1.5, Math.max(.6, (b.y - a.y) / Math.max(1, b.x - a.x)));
-  return Math.min(.6, w * sz.x * ratio / sz.y);
+  return Math.min(.6, w * T.x * ratio / T.y);
 }
-function placerEncart(mep, enc) {   // place un encart dans la zone la plus vide du cadre, près de sa zone
-  const sz = carte.getSize(), vue = bornes(mep.vue), z = carte.getBoundsZoom(vue, false, LF.point(0, 0));
-  const pix = ll => { const p0 = carte.project(vue.getNorthWest(), z), p = carte.project(ll, z), s = carte.project(vue.getSouthEast(), z).subtract(p0); return { x: (p.x - p0.x) / s.x, y: (p.y - p0.y) / s.y }; };
-  const sz0 = carte.getSize(), L0 = lieuxActifs(liste());
-  const pts = L0.map(e => pix([e.lat, e.lon]));
-  const etiq = regrouper(L0, numeros(liste())).map(x => { const p = pix([x.e.lat, x.e.lon]), lw = (x.texte.length * 7.5 + 30) / sz0.x, g = x.etiquette === 'gauche'; return { x: g ? p.x - lw : p.x - .04, y: p.y - 13 / sz0.y, w: lw + .04, h: 26 / sz0.y }; });
-  const route = []; L0.forEach((e, k) => { if (!k) return; const a = pix([L0[k - 1].lat, L0[k - 1].lon]), b = pix([e.lat, e.lon]), n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .015); for (let i = 1; i < n; i++) route.push({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }); });
+function largeurNom(t) {   // largeur d'un nom d'étape sur la carte, en pixels
+  const c = largeurNom.c = largeurNom.c || document.createElement('canvas').getContext('2d');
+  c.font = `600 ${matchMedia('(max-width:600px)').matches ? 13 : 15}px ${getComputedStyle(carte.getContainer()).fontFamily}`;
+  return c.measureText(t).width;
+}
+function placerEncart(mep, enc) {   // place un encart dans la partie la plus vide du cadre, près de sa zone
+  const T = tailleCadre(), vue = bornes(mep.vue), p0 = carte.project(vue.getNorthWest(), 8), s0 = carte.project(vue.getSouthEast(), 8).subtract(p0);
+  const pix = ll => { const p = carte.project(ll, 8); return { x: (p.x - p0.x) / s0.x, y: (p.y - p0.y) / s0.y }; };   // position dans le cadre, de 0 à 1
+  const L0 = lieuxActifs(liste()), pts = L0.map(e => pix([e.lat, e.lon]));
+  const etiq = regrouper(L0, numeros(liste())).filter(x => x.etiquette !== 'aucune').map(x => {
+    const p = pix([x.e.lat, x.e.lon]), l = (largeurNom(nomEtiquette(x)) + 13) / T.x, g = x.etiquette === 'gauche', bord = g ? p.x - l < 0 : p.x + l > 1;   // un nom coupé par le bord sera affiché de l'autre côté
+    return { x: g !== bord ? p.x - l : p.x - .02, y: p.y - 13 / T.y, w: l + .02, h: 26 / T.y };
+  });
+  const route = []; L0.forEach((e, k) => {
+    if (!k) return; const A = [L0[k - 1].lat, L0[k - 1].lon], B = [e.lat, e.lon], l = (e.arrivee === 'vol' ? arc(A, B) : [A, B]).map(pix);
+    for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .015); for (let j = 0; j < n; j++) route.push({ x: a.x + (b.x - a.x) * j / n, y: a.y + (b.y - a.y) * j / n }); }
+  });
   const w = enc.w || MEP_W, h = enc.h || hauteurEncart(enc, w);
   const zc = pix(bornes(enc.zone).getCenter()), zr = [pix(bornes(enc.zone).getNorthWest()), pix(bornes(enc.zone).getSouthEast())];
   const chev = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -1687,7 +1827,7 @@ function placerEncart(mep, enc) {   // place un encart dans la zone la plus vide
     etiq.forEach(t => { s += chev(r, t) * 40000; });
     s += route.filter(p => p.x > x && p.x < x + w && p.y > y && p.y < y + h).length * 25;
     s += chev(r, { x: zr[0].x, y: zr[0].y, w: zr[1].x - zr[0].x, h: zr[1].y - zr[0].y }) * 3000;
-    mep.encarts.filter(o => o.id !== enc.id).forEach(o => { s += chev(r, o) * 5000; });
+    mep.encarts.filter(o => o.id !== enc.id).forEach(o => { s += chev(r, o) * 40000; });
     s += Math.hypot(x + w / 2 - zc.x, y + h / 2 - zc.y) * 4;
     if (!best || s < best.s) best = { s, x, y };
   }
@@ -1695,7 +1835,7 @@ function placerEncart(mep, enc) {   // place un encart dans la zone la plus vide
 }
 function majFlots(L) {
   const calque = $('#calque'); if (BUREAU || !calque || !carte) return;
-  if (!mepCourante() && !mepAuto) mepAuto = mepProposee(L);
+  proposerMep(L);
   const mep = mepCourante(), E = mep?.encarts || [];
   calque.classList.toggle('edition', !!mepEdit);
   if (zones) zones.clearLayers(); else zones = LF.layerGroup().addTo(carte);
@@ -1703,7 +1843,7 @@ function majFlots(L) {
   const sig = JSON.stringify([E.map(e => [e.id, e.zone]), L.map(e => [e.id, e.nom, e.lat, e.lon, e.statut, e.arrivee, e.etiquette, e.transit, e.nuits])]);
   if (sig !== sigFlots || flots.length !== E.length) {
     sigFlots = sig;
-    flots.forEach(f => { f.map.remove(); f.el.remove(); }); flots = [];
+    flots.forEach(f => { oterCarte(f.map); f.el.remove(); }); flots = [];
     const lieux = lieuxActifs(L), nums = numeros(L);
     const st = { terre: { color: col('--terre'), weight: 2.6 }, bateau: { color: col('--bateau'), weight: 2.6, dashArray: '2 7', lineCap: 'round' }, vol: { color: col('--vol'), weight: 2, dashArray: '9 7' } };
     E.forEach(enc => {
@@ -1738,6 +1878,10 @@ function cadreCalque() {   // le calque = le cadre 9:16 de la mise en page, cent
     Object.assign(calque.style, { inset: 'auto', left: (cw - w) / 2 + 'px', top: c.offsetTop + (ch - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
   } else Object.assign(calque.style, { inset: '', left: '', top: '', width: '', height: '' });
 }
+function encartsPoses() {   // place des encarts sur la carte, en pixels
+  const c = $('#calque'), C = carte.getContainer(), x = c.offsetLeft - C.offsetLeft, y = c.offsetTop - C.offsetTop, W = c.clientWidth, H = c.clientHeight;
+  return (mepCourante()?.encarts || []).map(e => ({ l: x + e.x * W, r: x + (e.x + e.w) * W, t: y + e.y * H, b: y + (e.y + e.h) * H }));
+}
 function posFlots() {
   const mep = mepCourante(), calque = $('#calque'); if (!calque || !carte) return;
   cadreCalque();
@@ -1745,6 +1889,7 @@ function posFlots() {
   flots.forEach(f => {
     const enc = mep?.encarts.find(x => x.id === f.id); if (!enc) return;
     Object.assign(f.el.style, { left: enc.x * W + 'px', top: enc.y * H + 'px', width: enc.w * W + 'px', height: enc.h * H + 'px' });
+    const cle = [enc.w * W, enc.h * H, enc.zone].join(); if (cle === f.cle) return; f.cle = cle;   // seulement déplacé : sa carte ne change pas
     f.map.invalidateSize(false); f.map.fitBounds(bornes(enc.zone), { padding: [0, 0], animate: false });
     desencombrerMini(f.map);
   });
@@ -1757,37 +1902,41 @@ function desencombrerMini(m) {   // encarts : tous les noms restent visibles ; c
     const p = m.latLngToContainerPoint(l.getLatLng()), el = l.getTooltip().getElement(), w = l.options.icon?.options?.iconSize?.[0] || 22;
     const dedans = p.x >= -4 && p.y >= -4 && p.x <= box.width + 4 && p.y <= box.height + 4;   // étape hors de l'encart : pas de nom
     if (el && !dedans) { el.style.visibility = 'hidden'; return; }
-    pris.push({ l: p.x - w / 2, r: p.x + w / 2, t: p.y - 11, b: p.y + 11 }); if (el) items.push({ el, p, w });
+    const point = { l: p.x - w / 2, r: p.x + w / 2, t: p.y - 7, b: p.y + 7 }; pris.push(point); if (el) items.push({ el, p, w, point });
   });
   items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x);
-  const chev = r => pris.some(b => r.l < b.r && r.r > b.l && r.t < b.b && r.b > b.t);
-  items.forEach(({ el, p, w }) => {
-    el.classList.remove('cache'); el.style.visibility = ''; el.style.marginLeft = ''; el.style.marginTop = ''; el.style.whiteSpace = ''; el.style.width = '';
+  items.forEach(x => {   // mesures et places possibles
+    const { el, p, w } = x, st = el.style;
+    el.classList.remove('cache'); st.visibility = ''; st.marginLeft = ''; st.marginTop = ''; st.whiteSpace = ''; st.width = ''; st.lineHeight = '';
     const lmax = Math.max(90, box.width * .62 - w / 2 - 6);
     if (el.getBoundingClientRect().width > lmax) {
-      el.style.whiteSpace = 'normal'; el.style.width = Math.round(lmax) + 'px'; el.style.lineHeight = '1.15';
+      st.whiteSpace = 'normal'; st.width = Math.round(lmax) + 'px'; st.lineHeight = '1.15';
       const rg = document.createRange(); rg.selectNodeContents(el);
       const lignes = Math.max(...[...rg.getClientRects()].map(r => r.width)), pad = parseFloat(getComputedStyle(el).paddingLeft) * 2 || 0;
-      el.style.width = Math.ceil(lignes + pad + 1) + 'px';
+      st.width = Math.ceil(lignes + pad + 1) + 'px';
     }
-    const m0 = parseFloat(getComputedStyle(el).marginLeft) || 0, r0 = el.getBoundingClientRect(), lw = r0.width, lh = r0.height, droite = r0.left - box.left >= p.x;
-    const essais = [];
-    for (const dy of [0, -14, 14, -28, 28]) for (const cote of [droite, !droite]) essais.push({ cote, dy });
-    for (const dy of [-(lh / 2 + 9), lh / 2 + 9]) essais.push({ cote: 'centre', dy });   // au-dessus ou au-dessous du point
-    for (const dy of [-42, 42, -56, 56]) for (const cote of [droite, !droite]) essais.push({ cote, dy });
-    let choix = null;
-    for (const e of essais) {
-      const x0 = e.cote === 'centre' ? p.x - lw / 2 : e.cote ? p.x + w / 2 + 3 : p.x - w / 2 - 3 - lw, r = { l: x0 - 2, r: x0 + lw + 2, t: p.y - lh / 2 + e.dy, b: p.y + lh / 2 + e.dy };
-      const dehors = Math.max(0, -r.l) + Math.max(0, r.r - box.width) + Math.max(0, -r.t) + Math.max(0, r.b - box.height);
-      const gene = pris.reduce((t, b) => t + Math.max(0, Math.min(r.r, b.r) - Math.max(r.l, b.l)) * Math.max(0, Math.min(r.b, b.b) - Math.max(r.t, b.t)), 0);
-      if (!dehors && !gene) { choix = { e, r, x0 }; break; }
-      const cout = dehors * 40 + gene + Math.abs(e.dy) * 2;
-      if (!choix || cout < choix.cout) choix = { e, r, x0, cout };
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect(), lw = r.width, h = r.height - Math.max(0, parseFloat(cs.lineHeight) - parseFloat(cs.fontSize) || 0);   // h : hauteur du texte lui-même
+    Object.assign(x, { m0: parseFloat(cs.marginLeft) || 0, x1: r.left - box.left, lw, h, essais: [] });
+    const cotes = [Math.max(p.x + w / 2 - 1, Math.min(p.x + w / 2 + 3, box.width - lw - 3)), Math.min(p.x - w / 2 + 1, Math.max(p.x - w / 2 - 3, lw + 3)) - lw]; if (x.x1 < p.x) cotes.reverse();
+    for (let d = 0; d <= 60; d += 6) for (const dy of d ? [-d, d] : [0]) {   // à droite ou à gauche du point, de plus en plus haut ou bas ; ou au-dessus, au-dessous
+      cotes.forEach((x0, k) => x.essais.push({ x0, dy, prix: d * 2 + k }));
+      if (d >= h / 2 + 5) { const y = Math.sign(dy) * Math.max(d, h / 2 + 7); x.essais.push({ x0: Math.max(3, Math.min(box.width - lw - 3, p.x - lw / 2)), dy: y, prix: d * 2 + 2 }); }
     }
-    el.style.marginLeft = (m0 + choix.x0 - (r0.left - box.left)) + 'px';
-    el.style.marginTop = choix.e.dy + 'px';
-    pris.push(choix.r);
   });
+  const chev = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  const meilleure = x => {   // place où le nom se lit le mieux, compte tenu des points et des autres noms
+    const autres = [...pris.filter(b => b !== x.point), ...items.filter(y => y !== x && y.choix).map(y => y.choix.r)]; let choix = null;
+    for (const { x0, dy, prix } of x.essais) {
+      const r = { l: x0 - 1, r: x0 + x.lw + 1, t: x.p.y + dy - x.h / 2, b: x.p.y + dy + x.h / 2 };
+      const dx = Math.max(0, -r.l) + Math.max(0, r.r - box.width), dehors = Math.max(0, -r.t) + Math.max(0, r.b - box.height);
+      const gene = autres.reduce((t, b) => t + chev(r, b), 0) + dx * x.h + dehors * x.lw, cout = gene * 3 + (dx + dehors) * 40 + prix;
+      if (!choix || cout < choix.cout) choix = { r, x0, dy, cout, serre: gene > 0 };
+    }
+    return choix;
+  };
+  items.forEach(x => { x.choix = meilleure(x); });
+  for (let tour = 0; tour < 5 && items.some(x => x.choix.serre); tour++) items.forEach(x => { x.choix = meilleure(x); });   // des noms se gênent : chacun est replacé en connaissant la place des autres
+  items.forEach(({ el, m0, x1, choix }) => { el.style.marginLeft = (m0 + choix.x0 - x1) + 'px'; el.style.marginTop = choix.dy + 'px'; });
 }
 function liaisons() {   // trait pointillé entre chaque zone et son encart
   const calque = $('#calque'); if (!calque || !carte) return;
@@ -1806,7 +1955,7 @@ function liaisons() {   // trait pointillé entre chaque zone et son encart
     return `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${c}" stroke-width="1.2" stroke-dasharray="4 4"/>`;
   }).join('');
 }
-function revenirMep() { const mep = mepCourante(); if (carte && mep) carte.fitBounds(bornes(mep.vue), { padding: [0, 0], animate: false }); }
+function revenirMep() { const mep = mepCourante(); if (carte && mep) cadrer(mep.vue); }
 function bandeauMep() {
   const b = $('#bandeau'); if (!b) return;
   if (zoneEdit) { b.innerHTML = `<div class="bandeau mep"><span>Ajustez la zone avec les poignées ◻, ou déplacez la carte.</span><button data-a="mep-zone-ok" class="pri">Valider la zone</button><button data-a="mep-zone-annuler">Annuler</button></div>`; return; }
@@ -1815,7 +1964,7 @@ function bandeauMep() {
 }
 function entrerMep() {
   if (!carte) return;
-  const m = mepCourante() || mepProposee(liste()) || { vue: vueCadre(), encarts: [] };
+  const m = mepCourante() || { vue: vueCadre(), encarts: [] };
   mepEdit = JSON.parse(JSON.stringify(m)); delete mepEdit.auto;
   revenirMep(); bandeauMep(); majFlots(liste());
 }
@@ -1842,7 +1991,7 @@ function dlgNouvelEncart() {
   });
 }
 function editerZone(enc, nouveau) {
-  finirZone(false);
+  finirZone(false); if (mepEdit) mepEdit.vue = vueCadre();   // cadrage en cours, retrouvé après le réglage de la zone
   const b = bornes(enc.zone), c = col('--accent');
   const rect = LF.rectangle(b, { color: c, weight: 2, dashArray: '6 4', fillOpacity: .06, interactive: false }).addTo(carte);
   const poignee = ll => LF.marker(ll, { draggable: true, icon: LF.divIcon({ className: '', html: '<span class="coin"></span>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(carte);
@@ -1860,10 +2009,10 @@ function finirZone(valider) {
   [rect, so, ne].forEach(l => l.remove());
   if (valider && mepEdit) {
     const k = mepEdit.encarts.findIndex(x => x.id === enc.id), z = { ...enc, zone: versBornes(b) };
-    if (nouveau) { revenirMep(); mepEdit.encarts.push(placerEncart(mepEdit, z)); }
+    if (nouveau) mepEdit.encarts.push(placerEncart(mepEdit, z));
     else if (k >= 0) mepEdit.encarts[k] = { ...mepEdit.encarts[k], zone: z.zone };
-    revenirMep();
   }
+  if (mepEdit) revenirMep();
   bandeauMep(); majFlots(liste());
 }
 /* glisser et redimensionner un encart (mode Mise en page) */
@@ -1883,9 +2032,9 @@ document.addEventListener('pointermove', ev => {
   const { enc, e0, W, H } = geste, dx = (ev.clientX - geste.x0) / W, dy = (ev.clientY - geste.y0) / H;
   if (geste.mode === 'deplacer') { enc.x = +Math.min(1 - enc.w, Math.max(0, e0.x + dx)).toFixed(3); enc.y = +Math.min(1 - enc.h, Math.max(0, e0.y + dy)).toFixed(3); }
   else { enc.w = +Math.min(1 - enc.x, Math.max(.18, e0.w + dx)).toFixed(3); enc.h = +Math.min(1 - enc.y, Math.max(.14, e0.h + dy)).toFixed(3); }
-  posFlots();
+  const g = geste; if (!g.raf) g.raf = requestAnimationFrame(() => { g.raf = 0; posFlots(); });   // une fois par image affichée, pas à chaque mouvement
 });
-const finGeste = () => { geste = null; };
+const finGeste = () => { if (geste) { geste = null; desencombrer(); } };
 document.addEventListener('pointerup', finGeste); document.addEventListener('pointercancel', finGeste);
 addEventListener('resize', () => { if (!BUREAU && carte) requestAnimationFrame(posFlots); });
 
@@ -1893,8 +2042,9 @@ async function imageTel() {
   if (S.onglet !== 'itin') { S.onglet = 'itin'; S.lecture = false; rendre(); }
   try { await cartePrete; } catch (e) {}
   if (!carte) return toast('Carte indisponible');
-  if ($('#mapbox')?.classList.contains('plein')) pleinEcran(false);
   if (zoneEdit) finirZone(false);
+  if (mepEdit) mepEdit.vue = vueCadre();   // l'image montre le cadrage en cours
+  if ($('#mapbox')?.classList.contains('plein')) pleinEcran(false);
   revenirMep(); posFlots();
   await new Promise(r => setTimeout(r, 400)); desencombrer(); flots.forEach(f => desencombrerMini(f.map)); await new Promise(r => requestAnimationFrame(r));
   try {
