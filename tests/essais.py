@@ -7,17 +7,28 @@ Un essai par défaut déjà rencontré : après chaque correction, en ajouter un
 """
 import base64, functools, http.server, json, math, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, traceback
 from playwright.sync_api import expect, sync_playwright
+import version
 
 DEPOT = pathlib.Path(__file__).resolve().parent.parent
 TMP = pathlib.Path(tempfile.mkdtemp())
 ESSAIS = []
 expect.set_options(timeout=15000)
+NUMERO = re.search(r"const VERSION = '([^']*)'", version.lire(DEPOT, 'sw.js'))[1]; VERSION_APPLI = NUMERO.split('-')[0]; NB_FICHIERS = len(version.LIGNE.findall(version.lire(DEPOT, 'sw.js')))
 
 
 # ---------- outils ----------
 class Site(http.server.SimpleHTTPRequestHandler):
-    """Le dépôt, servi à la même adresse que sur GitHub : /carnets-voyage/"""
-    def translate_path(self, chemin): return str(DEPOT / chemin.split('?')[0].removeprefix('/carnets-voyage/')) if chemin.startswith('/carnets-voyage/') else '/rien'
+    """Le dépôt, servi à la même adresse que sur GitHub : /carnets-voyage/. Un essai peut servir une autre version (dossier) et simuler des pannes."""
+    dossier, pannes, recus = DEPOT, {}, []   # pannes : fichier, ou '*' pour tous -> 'muet', 'coupe', un code d'erreur, ou une page envoyée à la place
+    def translate_path(self, chemin): return str(Site.dossier / chemin.split('?')[0].removeprefix('/carnets-voyage/')) if chemin.startswith('/carnets-voyage/') else '/rien'
+    def do_GET(self):
+        nom = self.path.split('?')[0].removeprefix('/carnets-voyage/') or 'index.html'; panne = Site.pannes.get(nom, Site.pannes.get('*')); Site.recus.append(nom)
+        if panne is None:
+            try: return super().do_GET()
+            except (BrokenPipeError, ConnectionResetError): return   # page fermée avant la fin
+        if panne == 'muet': return time.sleep(120)
+        corps = (Site.dossier / nom).read_bytes() if panne == 'coupe' else str(panne).encode()
+        self.send_response(panne if isinstance(panne, int) else 200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Content-Length', str(len(corps))); self.end_headers(); self.wfile.write(corps[:len(corps) // 2] if panne == 'coupe' else corps)
     def end_headers(self): self.send_header('Cache-Control', 'no-cache'); super().end_headers()
     def log_message(self, *a): pass
 Site.extensions_map = {**Site.extensions_map, '.webmanifest': 'application/manifest+json', '.js': 'text/javascript'}
@@ -51,6 +62,8 @@ class Tel:
     def accueil(self): self.pg.goto('about:blank'); self.pg.goto(self.base + '#'); self.pg.locator('[data-a=sauver]:not([disabled])').wait_for()   # toujours une page neuve : ni message ni fenêtre de l'essai d'avant
     def ouvrir(self, id='essai'):
         self.pg.goto(self.base + '#v-' + id); self.pg.locator('li.et').first.wait_for()
+    def copie(self): return self.pg.evaluate('async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async k => [k, (await (await caches.open(k)).keys()).length])))')
+    def copie_prete(self): self.accueil(); expect(self.pg.locator('#version')).to_have_text(f'Version {VERSION_APPLI}, prête hors ligne')
     def onglet(self, nom): self.pg.click(f'[data-o={nom}]')
     def carte(self): expect(self.pg.locator('#carte .pt').first).to_be_visible(); expect(self.pg.locator('#carte .leaflet-fond-pane path').first).to_be_attached()
     def etape(self, nom): return self.pg.locator('li.et', has_text=nom)
@@ -81,14 +94,12 @@ def essai(titre):
 # ---------- essais ----------
 @essai('Numéro de version, fichiers mis en cache et identité de l\'appli')
 def _(nav, base):
-    sw = (DEPOT / 'sw.js').read_text(); numero = lambda s: re.search(r"VERSION = '([^']+)'", s).group(1)
-    coquille = re.findall(r"'([^']+)'", re.search(r'COQUILLE = \[(.*?)\]', sw).group(1))
-    for f in coquille: assert f == './' or (DEPOT / f).is_file(), f'{f} : cité dans sw.js mais absent du dépôt'
-    page = (DEPOT / 'index.html').read_text()
-    for f in re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css|png|webmanifest))"', page): assert f in coquille, f'{f} : utilisé par la page mais pas gardé hors ligne'
-    if git('rev-parse', 'origin/main').returncode == 0:   # un fichier changé sans changer VERSION ne parviendrait jamais au téléphone
-        change = [f for f in coquille if f != './' and git('diff', '--quiet', 'origin/main', '--', f).returncode]
-        assert not change or numero(sw) != numero(git('show', 'origin/main:sw.js').stdout), f'changer VERSION dans sw.js ({", ".join(change)} modifié)'
+    defauts = version.defauts(DEPOT); assert not defauts, f'lancer python3 tests/version.py suivi du nouveau numéro ({" ; ".join(defauts)})'
+    gardes = [n for n, _ in version.LIGNE.findall(version.lire(DEPOT, 'sw.js'))]
+    for f in set(re.findall(r'[\w-]+(?:\.[\w-]+)*\.(?:js|json|css|png|woff2|webmanifest)\b', version.lire(DEPOT, 'index.html'))): assert f in gardes or f == 'sw.js' or not (DEPOT / f).is_file(), f'{f} : utilisé par la page mais pas gardé hors ligne'
+    if git('rev-parse', 'origin/main').returncode == 0:
+        change = [f for f in gardes if git('diff', '--quiet', 'origin/main', '--', f).returncode]
+        assert not change or f"VERSION_APPLI = '{VERSION_APPLI}'" not in git('show', 'origin/main:index.html').stdout, f'même numéro que la version en ligne ({", ".join(change)} modifié)'
     assert json.loads((DEPOT / 'manifest.webmanifest').read_text())['id'] == '/carnets-voyage/'
 
 @essai('Créer un voyage, une étape et une dépense, puis rouvrir l\'appli')
@@ -240,14 +251,49 @@ def _(nav, base):
     for o in ('carnet', 'depenses', 'docs', 'bilan', 'itin'): t.onglet(o)
     t.carte(); return t
 
-@essai('Première ouverture après une mise à jour : nouvelle page, ancien stockage (v0.9.3)')
-def _(nav, base):   # le téléphone reçoit la nouvelle page avant les autres fichiers : elle doit marcher avec le local-db.js en ligne
-    ancien = git('show', 'origin/main:local-db.js').stdout; t = Tel(nav, base, donnees=False, service_workers='block'); pg = t.pg
-    if ancien: pg.route('**/local-db.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body=ancien)); pg.reload()
-    t.restaurer(voyage()); t.restaurer(voyage(titre='Relu'), choix='ecraser'); t.ouvrir(); t.depense(5); assert t.montants() == [5, 600] and t.lu('')['titre'] == 'Relu'
-    t.onglet('itin'); t.etape('Lipari').locator('[data-a=act-plier]').click(); pg.click('input[data-act=a1]'); attendre(lambda: t.lu('/etapes/e5')['activites'][0]['fait'], 'activité non cochée')
-    t.onglet('carnet'); pg.click('[data-a=tout-deplier]'); pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Palerme'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Palerme'], 'texte non enregistré')
-    pg.click('[data-a=modif-voyage]'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale(), 'restes après suppression'
+def nouvelle(numero='99.0.0', **ajouts):   # la prochaine version : un dossier à part, avec d'autres fichiers modifiés au besoin
+    d = TMP / f'version-{numero}-{len(ajouts)}'; shutil.rmtree(d, ignore_errors=True); d.mkdir()
+    for f in ['sw.js', *(n for n, _ in version.LIGNE.findall(version.lire(DEPOT, 'sw.js')))]: shutil.copy(DEPOT / f, d / f)
+    for f, texte in ajouts.items(): f = d / f.replace('_', '.'); f.write_text(f.read_text() + texte)
+    version.ecrire(d, numero); return d
+
+@essai('Mise à jour depuis la version en ligne : données gardées, puis tout marche sans réseau (v0.9.6)')
+def _(nav, base):   # le vrai chemin des téléphones, avec le service worker de la version en ligne
+    ancienne = TMP / 'en-ligne'; ancienne.mkdir(exist_ok=True)
+    if (z := subprocess.run(['git', '-C', str(DEPOT), 'archive', 'origin/main'], capture_output=True)).returncode: return   # copie du dépôt sans la branche main
+    subprocess.run(['tar', '-x', '-C', str(ancienne)], input=z.stdout, check=True); Site.dossier = ancienne
+    t = Tel(nav, base); pg = t.pg; pg.evaluate('navigator.serviceWorker.ready.then(() => 1)'); pg.reload(); t.carte(); avant = t.base_locale(); Site.dossier = DEPOT
+    def a_jour(): t.accueil(); pg.wait_for_timeout(500); return VERSION_APPLI + ', prête hors ligne' in pg.locator('#version').inner_text()
+    attendre(a_jour, 'nouvelle version jamais complète'); assert t.base_locale() == avant, 'données modifiées par la mise à jour'
+    Site.pannes = {'*': 'muet'}; t.cx.set_offline(True); t.accueil(); pg.click('a.card'); t.carte(); t.depense(5); assert t.montants() == [5, 600]
+    return t
+
+@essai('Réseau muet, site en panne ou wifi d\'hôtel : l\'appli s\'ouvre aussitôt (v0.9.6)')
+def _(nav, base):
+    t = Tel(nav, base); pg = t.pg; t.copie_prete()
+    for panne in ('muet', 503, '<h1>Bienvenue sur notre wifi</h1>', 'coupe'):
+        Site.pannes = {'*': panne}; debut = time.time(); t.accueil(); duree = time.time() - debut; assert duree < 4, f'{panne} : ouverte en {duree:.0f} s'
+        pg.click('a.card'); t.carte(); pg.wait_for_timeout(700)
+    t.cx.set_offline(True); t.accueil(); assert t.copie() == {f'carnets-voyage-{NUMERO}': NB_FICHIERS}, t.copie()   # aucune page d'erreur n'a remplacé la copie
+    return t
+
+@essai('Mise à jour : seul ce qui change est téléchargé, et elle sert à l\'ouverture suivante (v0.9.6)')
+def _(nav, base):
+    t = Tel(nav, base); pg = t.pg; t.copie_prete(); Site.dossier = nouvelle(); Site.recus = []; t.accueil()
+    expect(pg.locator('#version')).to_have_text(f'Version {VERSION_APPLI} · Passer à la version 99.0.0'); assert set(Site.recus) == {'sw.js', 'index.html'}, f'téléchargés : {Site.recus}'
+    autre = t.cx.new_page(); autre.goto(base + '#'); expect(autre.locator('#version')).to_have_text('Version 99.0.0, prête hors ligne'); autre.close()
+    pg.click('#version button'); expect(pg.locator('#version')).to_have_text('Version 99.0.0, prête hors ligne'); t.cx.set_offline(True); t.accueil(); t.ouvrir(); t.carte()
+    return t
+
+@essai('Mise à jour coupée ou abîmée : l\'ancienne version reste entière, puis reprend (v0.9.6)')
+def _(nav, base):
+    suivante = nouvelle(**{'local-db_js': '\nwindow.STOCKAGE = 99;\n'}); etat = lambda: [pg.locator('#version').inner_text().split(',')[0].split(' ·')[0], pg.evaluate('window.STOCKAGE || 0')]
+    for fichier, panne in (('index.html', 'coupe'), ('local-db.js', 404), ('index.html', version.lire(DEPOT, 'index.html'))):   # le dernier : site qui sert encore l'ancienne page
+        t = Tel(nav, base, donnees=False); pg = t.pg; t.copie_prete(); Site.dossier, Site.pannes = suivante, {fichier: panne}
+        for _ in range(2): t.accueil(); pg.wait_for_timeout(1200); assert etat() == ['Version ' + VERSION_APPLI, 0], f'{fichier} : {etat()}'
+        t.cx.set_offline(True); t.accueil(); assert etat() == ['Version ' + VERSION_APPLI, 0]; t.cx.set_offline(False)
+        Site.pannes = {}; Site.recus = []; t.accueil(); expect(pg.locator('#version')).to_contain_text('Passer à la version 99.0.0'); assert Site.recus.count('sw.js') and set(Site.recus) <= {'sw.js', fichier}, f'téléchargés : {Site.recus}'
+        t.accueil(); assert etat() == ['Version 99.0.0', 99], etat(); t.cx.close(); Site.dossier = DEPOT
     return t
 
 def etapes(*L): return [dict(id=f'e{i}', ordre=i, nom=n, lat=la, lon=lo, nuits=1, arrivee='terre', transit=False, quoi='', etiquette='', hebergement='', jours=[], depart='') for i, (n, la, lo) in enumerate(L, 1)]
@@ -321,7 +367,7 @@ def main():
         nav = p.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'), args=['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
         for titre, f in ESSAIS:
             if filtre not in titre.lower(): continue
-            debut = time.time()
+            debut = time.time(); Site.dossier, Site.pannes, Site.recus = DEPOT, {}, []
             try:
                 t = f(nav, base); assert not t or not t.erreurs, f'erreur dans la page : {t.erreurs}'; print(f'OK     {titre} ({time.time() - debut:.0f} s)', flush=True)
             except Exception: rates += 1; print(f'ECHEC  {titre}\n{traceback.format_exc(limit=-3)}', flush=True)
