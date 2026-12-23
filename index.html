@@ -255,7 +255,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.9.4';
+const VERSION_APPLI = '0.9.5';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -625,13 +625,13 @@ function majCarte(L) {
   }
   requestAnimationFrame(desencombrer);
 }
-/* noms d'étapes : un nom coupé par le bord ou par un encart passe de l'autre côté de son point, sinon au-dessus ou au-dessous ; de loin, ceux qui se chevauchent sont masqués */
+/* noms d'étapes : un nom coupé par le bord ou par un encart passe de l'autre côté de son point, sinon au-dessus ou au-dessous, sinon il ne se lit que dans l'encart ; de loin, ceux qui se chevauchent sont masqués */
 let etiquettes = [];
 function desencombrer() {
   if (!carte) return;
   const C = carte.getContainer(), W = C.clientWidth, box = C.getBoundingClientRect(), pris = [];
   etiquettes.forEach(x => { x.p = carte.latLngToContainerPoint(x.m.getLatLng()); pris.push({ l: x.p.x - x.w / 2, r: x.p.x + x.w / 2, t: x.p.y - 11, b: x.p.y + 11 }); });
-  const touche = (a, L) => L.some(b => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t), encs = encartsPoses();
+  const touche = (a, L) => L.some(b => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t), encs = encartsPoses(), detail = (mepCourante()?.encarts || []).map(e => bornes(e.zone));
   const place = el => { const r = el.getBoundingClientRect(); return { l: r.left - box.left - 2, r: r.right - box.left + 2, t: r.top - box.top, b: r.bottom - box.top }; };
   const poser = (x, g, dx, dy) => { const t = x.m.getTooltip(); t.options.direction = g ? 'left' : 'right'; t.options.offset = LF.point(dx, dy); t.update(); };
   etiquettes.forEach(x => {
@@ -644,7 +644,7 @@ function desencombrer() {
       const pres = encs.filter(b => b.t < py + 34 && b.b > py - 34), l = (r.r - r.l) / 2, dy = (r.b - r.t) / 2 + 12;   // place libre du côté du bord ou de l'encart
       const dx = x.g ? Math.max(4, ...pres.filter(b => b.r < px).map(b => b.r + 4)) - px : Math.min(W, ...pres.filter(b => b.l > px).map(b => b.l)) - 4 - px, c = x.g ? Math.max(-l, dx) : Math.min(l, dx);
       x.bouge = [[-sens * e, 0], [c, -dy], [c, dy], ...(coupe ? [[c, -dy - 18], [c, dy + 18]] : [])].some(([a, b]) => { poser(x, !x.g, a, b); const q = place(el); if (q.l < 0 || q.r > W || q.t < 0 || q.b > C.clientHeight || touche(q, pris) || touche(q, encs)) return false; r = q; return true; });
-      if (!x.bouge) normal();
+      if (!x.bouge) { normal(); if (detail.some(z => z.contains(x.m.getLatLng()))) { el.style.visibility = 'hidden'; return; } }   // aucune place : le nom se lit dans l'encart
     }
     if (touche(r, pris)) el.style.visibility = 'hidden'; else pris.push(r);
   });
@@ -1778,7 +1778,7 @@ function mepProposee(L) {   // toutes les étapes dans le cadre, et un encart pa
       .map(a => LF.latLngBounds(a.map(x => [x.e.lat, x.e.lon]))).filter(b => carte.project(b.getNorthEast(), z).distanceTo(carte.project(b.getSouthWest(), z)) < T.x * .45);
   }
   const mep = { vue: versBornes(LF.latLngBounds(carte.unproject(c.subtract(d), z), carte.unproject(c.add(d), z))), encarts: [], auto: true };   // vue : ce que montre le cadre entier
-  zones.forEach(b => { const zb = elargir(b); mep.encarts.push(placerEncart(mep, { id: rid(), zone: versBornes(zb) })); });
+  mep.encarts = placerEncarts(mep, zones.map(b => ({ id: rid(), zone: versBornes(elargir(b)) })));
   return mep;
 }
 const milieu = (b, z) => carte.project(b.getSouthWest(), z).add(carte.project(b.getNorthEast(), z)).divideBy(2);
@@ -1805,7 +1805,8 @@ function largeurNom(t) {   // largeur d'un nom d'étape sur la carte, en pixels
   c.font = `600 ${matchMedia('(max-width:600px)').matches ? 13 : 15}px ${getComputedStyle(carte.getContainer()).fontFamily}`;
   return c.measureText(t).width;
 }
-function placerEncart(mep, enc) {   // place un encart dans la partie la plus vide du cadre, près de sa zone
+const dessus = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));   // surface commune
+function placesEncart(mep, enc) {   // toutes les places possibles d'un encart, avec ce qu'il cacherait : étapes, noms, trajets, zone, boutons
   const T = tailleCadre(), vue = bornes(mep.vue), p0 = carte.project(vue.getNorthWest(), 8), s0 = carte.project(vue.getSouthEast(), 8).subtract(p0);
   const pix = ll => { const p = carte.project(ll, 8); return { x: (p.x - p0.x) / s0.x, y: (p.y - p0.y) / s0.y }; };   // position dans le cadre, de 0 à 1
   const L0 = lieuxActifs(liste()), pts = L0.map(e => pix([e.lat, e.lon]));
@@ -1819,19 +1820,41 @@ function placerEncart(mep, enc) {   // place un encart dans la partie la plus vi
   });
   const w = enc.w || MEP_W, h = enc.h || hauteurEncart(enc, w);
   const zc = pix(bornes(enc.zone).getCenter()), zr = [pix(bornes(enc.zone).getNorthWest()), pix(bornes(enc.zone).getSouthEast())];
-  const chev = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-  let best = null;
+  const coin = $('#calque').getBoundingClientRect(), boutons = [...carte.getContainer().querySelectorAll('.leaflet-control:not(.leaflet-control-attribution)')].map(b => b.getBoundingClientRect()).map(b => ({ x: (b.left - coin.left) / T.x, y: (b.top - coin.top) / T.y, w: b.width / T.x, h: b.height / T.y }));
+  const places = [];
   for (let y = .02; y <= .98 - h; y += .02) for (let x = .02; x <= .98 - w; x += .02) {
     const r = { x, y, w, h };
     let s = pts.filter(p => p.x > x - .03 && p.x < x + w + .03 && p.y > y - .03 && p.y < y + h + .03).length * 100;
-    etiq.forEach(t => { s += chev(r, t) * 40000; });
+    etiq.forEach(t => { s += dessus(r, t) * 40000; });
     s += route.filter(p => p.x > x && p.x < x + w && p.y > y && p.y < y + h).length * 25;
-    s += chev(r, { x: zr[0].x, y: zr[0].y, w: zr[1].x - zr[0].x, h: zr[1].y - zr[0].y }) * 3000;
-    mep.encarts.filter(o => o.id !== enc.id).forEach(o => { s += chev(r, o) * 40000; });
-    s += Math.hypot(x + w / 2 - zc.x, y + h / 2 - zc.y) * 4;
-    if (!best || s < best.s) best = { s, x, y };
+    s += dessus(r, { x: zr[0].x, y: zr[0].y, w: zr[1].x - zr[0].x, h: zr[1].y - zr[0].y }) * 3000;
+    const b = boutons.reduce((t, x) => t + dessus(r, x), 0); s += b * 20000;
+    s += Math.hypot(x + w / 2 - zc.x, y + h / 2 - zc.y) * 100;   // reste près de sa zone
+    places.push({ ...r, s, b });
   }
-  return { ...enc, x: +(best?.x ?? .02).toFixed(3), y: +(best?.y ?? .02).toFixed(3), w: +w.toFixed(3), h: +h.toFixed(3) };
+  return places.length ? places : [{ x: .02, y: .02, w, h, s: 0, b: 0 }];
+}
+const voisins = (a, b) => dessus({ x: a.x - .008, y: a.y - .005, w: a.w + .016, h: a.h + .01 }, b);   // deux encarts : surface commune, avec un petit écart entre eux
+function meilleurePlace(places, autres) {   // la plus libre, compte tenu des autres encarts
+  let b = null, cout = Infinity;
+  for (const p of places) { let c = p.s; if (c >= cout) continue; for (const o of autres) c += voisins(p, o) * 40000; if (c < cout) { b = p; cout = c; } }
+  return b;
+}
+const poserEncart = (enc, p) => ({ ...enc, x: +p.x.toFixed(3), y: +p.y.toFixed(3), w: +p.w.toFixed(3), h: +p.h.toFixed(3) });
+function placerEncart(mep, enc) { return poserEncart(enc, meilleurePlace(placesEncart(mep, enc), mep.encarts.filter(o => o.id !== enc.id))); }   // un encart de plus, dans la partie la plus vide du cadre, près de sa zone
+function placerEncarts(mep, encs) {   // plusieurs encarts : essaie plusieurs ordres et garde celui où ils se gênent le moins ; un peu plus petits s'ils se recouvrent encore ou passent sous un bouton
+  const n = encs.length; let mieux = null;
+  for (const w of [MEP_W, .33, .29]) {
+    const P = encs.map(e => placesEncart(mep, { ...e, w }));
+    for (let k = 0; k < 2 * n; k++) {
+      const ordre = encs.map((_, i) => ((k < n ? i : n - 1 - i) + k) % n), R = [];
+      for (let tour = 0; tour < 3; tour++) for (const i of ordre) R[i] = meilleurePlace(P[i], R.filter((_, j) => j !== i));   // puis chacun est replacé en connaissant les autres
+      const commun = R.reduce((t, x, i) => t + R.slice(i + 1).reduce((q, o) => q + voisins(x, o), 0), 0), s = commun * 40000 + R.reduce((t, x) => t + x.s, 0);
+      if (!mieux || s < mieux.s) mieux = { s, R, gene: commun + R.reduce((t, x) => t + x.b, 0) };
+    }
+    if (!mieux || mieux.gene < .004) break;
+  }
+  return encs.map((e, i) => poserEncart(e, mieux.R[i]));
 }
 function majFlots(L) {
   const calque = $('#calque'); if (BUREAU || !calque || !carte) return;

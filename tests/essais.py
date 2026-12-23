@@ -253,6 +253,8 @@ def _(nav, base):   # le téléphone reçoit la nouvelle page avant les autres f
 def etapes(*L): return [dict(id=f'e{i}', ordre=i, nom=n, lat=la, lon=lo, nuits=1, arrivee='terre', transit=False, quoi='', etiquette='', hebergement='', jours=[], depart='') for i, (n, la, lo) in enumerate(L, 1)]
 ISLANDE = etapes(('Reykjavik', 64.15, -21.94), ('Vik', 63.42, -19.01), ('Akureyri', 65.68, -18.09), ('Egilsstaðir', 65.27, -14.39))
 POINTS = "() => { const c = document.querySelector('#calque').getBoundingClientRect(); return [...document.querySelectorAll('#carte .pt')].map(e => { const r = e.getBoundingClientRect(); return [(r.left + r.width / 2 - c.left) / c.width, (r.top + r.height / 2 - c.top) / c.height]; }); }"   # place des étapes dans le cadre 9:16, de 0 à 1
+COUPES = "() => { const c = document.querySelector('#carte').getBoundingClientRect(); return [...document.querySelectorAll('#carte .lbl')].filter(e => getComputedStyle(e).visibility !== 'hidden').filter(e => { const r = e.getBoundingClientRect(); return r.left < c.left - 1 || r.right > c.right + 1; }).map(e => e.textContent); }"   # noms coupés par le bord
+CACHES = "() => [...document.querySelectorAll('#carte .pt')].filter(e => { const r = e.getBoundingClientRect(); return [...document.querySelectorAll('.flot')].some(f => { const q = f.getBoundingClientRect(); return r.left > q.left && r.right < q.right && r.top > q.top && r.bottom < q.bottom; }); }).length"   # étapes sous un encart
 
 @essai('Fond de carte : ni fausse bande de terre, ni erreur en quittant pendant un zoom (v0.9.4)')
 def _(nav, base):
@@ -276,9 +278,21 @@ def _(nav, base):
     t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(voyage(), voyage(id='islande', encarts=[], etapes=ISLANDE), voyage(id='seule', encarts=[], etapes=ISLANDE[:1]))
     for id in ('essai', 'islande', 'seule'):
         t.ouvrir(id); t.carte(); pg.click('button[title^="Revenir au cadrage"]'); pg.wait_for_timeout(500)
-        coupes = pg.evaluate("() => { const c = document.querySelector('#carte').getBoundingClientRect(); return [...document.querySelectorAll('#carte .lbl')].filter(e => getComputedStyle(e).visibility !== 'hidden').filter(e => { const r = e.getBoundingClientRect(); return r.left < c.left - 1 || r.right > c.right + 1; }).map(e => e.textContent); }")
+        coupes = pg.evaluate(COUPES)
         assert not coupes, f'noms coupés par le bord : {coupes}'; assert all(0 < x < 1 and 0 < y < 1 for x, y in pg.evaluate(POINTS)), f'{id} : étape hors du cadre'
-        caches = pg.evaluate("() => [...document.querySelectorAll('#carte .pt')].filter(e => { const r = e.getBoundingClientRect(); return [...document.querySelectorAll('.flot')].some(f => { const q = f.getBoundingClientRect(); return r.left > q.left && r.right < q.right && r.top > q.top && r.bottom < q.bottom; }); }).length"); assert not caches, f'{caches} étape(s) sous un encart'
+        caches = pg.evaluate(CACHES); assert not caches, f'{caches} étape(s) sous un encart'
+    return t
+
+@essai('Étapes serrées : encarts séparés, à l\'écart des boutons, aucun nom coupé (v0.9.5)')
+def _(nav, base):
+    L = [[('du Bois', 39.36, 17.18), ('du Lac', 38.98, 16.77), ('de la Baie', 39.33, 17.13), ('du Port', 39.30, 16.64), ('du Vieux Port', 38.92, 16.80), ('', 41.46, 10.31), ('de la Tour', 41.32, 10.20), ('du Moulin', 41.25, 10.12), ('du Phare', 41.31, 10.23), ('du Pont', 41.38, 10.28)],
+         [('du Bois', -41.48, 174.19), ('du Lac', -41.16, 174.65), ('de la Baie', -41.40, 174.14), ('', -41.81, 174.21), ('du Vieux Port', -38.62, 175.49), ('du Port', -38.64, 175.45), ('de la Tour', -38.22, 175.07), ('du Moulin', -38.54, 175.40), ('du Phare', -42.39, 170.55), ('du Pont', -41.93, 170.62), ('du Col', -42.42, 170.61), ('du Marais', -42.40, 170.60)]]
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(*[voyage(id=f'serre{i}', encarts=[], etapes=etapes(*[(f'Lieu {k} {n}', a, o) for k, (n, a, o) in enumerate(x, 1)])) for i, x in enumerate(L)])
+    for i in range(len(L)):
+        t.ouvrir(f'serre{i}'); t.carte(); pg.wait_for_timeout(500); assert pg.locator('.flot').count() >= 2, 'encarts absents'
+        coupes, caches = pg.evaluate(COUPES), pg.evaluate(CACHES); assert not coupes and not caches, f'noms coupés : {coupes}, étapes sous un encart : {caches}'
+        gene = pg.evaluate("() => { const R = s => [...document.querySelectorAll(s)].map(e => e.getBoundingClientRect()), F = R('.flot'), B = R('#carte .leaflet-control:not(.leaflet-control-attribution)'); return F.flatMap((f, i) => [...F.slice(i + 1), ...B].filter(b => Math.min(f.right, b.right) - Math.max(f.left, b.left) > 6 && Math.min(f.bottom, b.bottom) - Math.max(f.top, b.top) > 6)).length; }")
+        assert not gene, f'{gene} encart(s) sous un autre encart ou sous un bouton'
     return t
 
 @essai('Photos : une petite vignette, gardée avec le document (v0.9.4)')
