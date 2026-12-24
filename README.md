@@ -6,7 +6,7 @@ Données stockées sur le téléphone (IndexedDB « carnets-voyage »). Sauvegar
 
 ## Mettre en ligne une nouvelle version
 
-1. Modifier l'appli, puis lancer `python3 tests/version.py 0.14.0` : le numéro va dans `index.html` et `sw.js`, avec l'empreinte de chaque fichier. À relancer après toute modification.
+1. Modifier l'appli, puis lancer `python3 tests/version.py 0.14.1` : le numéro va dans `index.html` et `sw.js`, avec l'empreinte de chaque fichier. À relancer après toute modification.
 2. Envoyer sur la branche `essai` : GitHub rejoue les essais de `tests/essais.py` (onglet Actions).
 3. Quand tout est vert, envoyer sur `main` : c'est la mise en ligne.
 

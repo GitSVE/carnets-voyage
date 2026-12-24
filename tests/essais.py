@@ -106,6 +106,7 @@ def _(nav, base):
         change = [f for f in gardes if git('diff', '--quiet', 'origin/main', '--', f).returncode]
         assert not change or f"VERSION_APPLI = '{VERSION_APPLI}'" not in git('show', 'origin/main:index.html').stdout, f'même numéro que la version en ligne ({", ".join(change)} modifié)'
     assert json.loads((DEPOT / 'manifest.webmanifest').read_text())['id'] == '/carnets-voyage/'
+    noms = [r['short_name'] for r in json.loads((DEPOT / 'manifest.webmanifest').read_text())['shortcuts']]; assert noms == ['+ Dépense', 'Convertisseur', 'Créer une note'], noms   # 3 au plus : Android en affiche 4, dont celui des paramètres du site
 
 @essai('Créer un voyage, une étape et une dépense, puis rouvrir l\'appli')
 def _(nav, base):
