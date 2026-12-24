@@ -51,7 +51,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
 .top b{font-size:20px;font-weight:700;margin-right:auto}
 .top .etat{font-size:13px;color:var(--muted)}
 </style>
-<div class="top"><b><a href="#" style="color:inherit;text-decoration:none">Carnets de voyage</a></b><span class="etat" id="etat">Connexion aux données…</span><button id="installer" hidden>Installer sur le bureau</button></div>
+<div class="top"><b><a href="#" style="color:inherit;text-decoration:none">Carnets de voyage</a></b><span class="etat" id="etat">Connexion aux données…</span><button id="installer" hidden>Installer sur le bureau</button><button class="ico" data-a="convertir-accueil" id="b-conv" aria-label="Convertisseur" title="Convertisseur"></button><button class="ico" data-a="menu-accueil" id="b-menu" aria-label="Couleur de l'appli" title="Couleur de l'appli"></button></div>
 
 <style>
 h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:8px 0 6px}
@@ -404,6 +404,15 @@ table.cv button{width:100%;display:flex;justify-content:space-between;border:0;b
 .filtres .pic,.puces .pic{width:17px;height:17px}.choix.cats .pic{margin:0 auto 2px}ul.deps .pic{color:var(--muted);display:block}
 .prise.geant{flex-direction:column}.prise.geant .pic{width:44px;height:44px}
 </style>
+<style>
+/* couleur de l'appli, choisie depuis le menu de l'accueil (0.14) */
+.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;margin:0 0 4px}
+.pastilles button{display:grid;justify-items:center;gap:4px;padding:6px 0;min-height:0;border:0;background:none;font-size:12px;line-height:1.2;color:var(--fg);border-radius:8px}
+.pastilles i{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--paper)}
+.pastilles i svg{width:18px;height:18px;stroke-width:3;visibility:hidden}
+.pastilles [aria-pressed=true]{font-weight:600}.pastilles [aria-pressed=true] i{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--fg)}.pastilles [aria-pressed=true] svg{visibility:visible}
+.top{flex-wrap:nowrap;gap:4px}#b-menu{margin-right:-8px}body.en-voyage :is(#b-conv,#b-menu){display:none}
+</style>
 <dialog id="visio" aria-label="Photo"></dialog>
 
 <dialog id="dlg"><form method="dialog" id="dlgf"></form></dialog>
@@ -420,7 +429,6 @@ const app = $('#app'), etat = $('#etat');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const pl = (n, m) => n + ' ' + m + (n > 1 ? 's' : '');
-const STATUTS_V = ['idée', 'en préparation', 'en cours', 'terminé'];
 const STATUTS_E = { prevu: 'Prévu', fait: 'Fait', modifie: 'Modifié', annule: 'Annulé' };
 const MODES = { '': '—', terre: 'Route', bateau: 'Bateau', vol: 'Avion' };
 function toast(msg) {   // message bref, toujours devant ; en haut quand une fenêtre est ouverte, pour ne pas passer sous le clavier
@@ -430,7 +438,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.13.0';
+const VERSION_APPLI = '0.14.0';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -526,6 +534,29 @@ const DATES_FIN = (() => {
 const titreNet = t => String(t || '').replace(DATES_FIN, '').trim() || String(t || '');
 const sansAccent = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+/* ---------- couleur de l'appli : [clé, nom, thème clair (et barre du téléphone), thème sombre] ; réglée sur chaque appareil, hors sauvegarde ---------- */
+const COULEURS = [['turquoise', 'Turquoise', '#1f7a8c', '#4fb8c9'], ['lagon', 'Lagon', '#237479', '#6fd0d6'], ['menthe', 'Menthe', '#2b775d', '#7dd0b3'], ['jade', 'Jade', '#347553', '#6fbf95'],
+  ['sauge', 'Sauge', '#57723a', '#a9c48b'], ['tilleul', 'Tilleul', '#646f26', '#c6d37f'], ['citron', 'Citron', '#756a22', '#e6da84'], ['miel', 'Miel', '#846626', '#dcb86a'],
+  ['abricot', 'Abricot', '#915f2a', '#f2bd86'], ['peche', 'Pêche', '#a65230', '#efa283'], ['corail', 'Corail', '#bb3f36', '#ee8f88'], ['rose', 'Rose', '#be3754', '#f0a9b8'],
+  ['bonbon', 'Bonbon', '#ba367c', '#e58fbd'], ['orchidee', 'Orchidée', '#a439b8', '#d59be0'], ['lilas', 'Lilas', '#7a51cd', '#c6b2ee'], ['lavande', 'Lavande', '#6958cf', '#a79cec'],
+  ['pervenche', 'Pervenche', '#4563c9', '#93a8f0'], ['bleu-ciel', 'Bleu ciel', '#306ea6', '#7db4e6'], ['glacier', 'Glacier', '#4b6e85', '#a8d0ea'], ['sable', 'Sable', '#7e6647', '#d3bfa4']];
+let couleur = ''; try { couleur = localStorage.getItem('carnets-couleur') || ''; } catch (e) {}
+function peindre(k) {
+  const c = COULEURS.find(x => x[0] === k) || COULEURS[0]; couleur = c[0];
+  document.documentElement.style.setProperty('--accent', `light-dark(${c[2]},${c[3]})`);
+  $('meta[name=theme-color]')?.setAttribute('content', c[2]);
+}
+peindre(couleur);
+$('#b-conv').innerHTML = IC.inverser; $('#b-menu').innerHTML = IC.menu;
+function menuAccueil() {
+  feuille("Couleur de l'appli", `<div class="pastilles">${COULEURS.map(([k, nom, cl, so]) => `<button type="button" data-couleur="${k}" aria-pressed="${k === couleur}"><i style="background:light-dark(${cl},${so})">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</i>${nom}</button>`).join('')}</div>`, []);
+}
+document.addEventListener('click', ev => {   // la feuille reste ouverte : on voit l'effet et on peut comparer
+  const b = ev.target.closest('[data-couleur]'); if (!b) return;
+  peindre(b.dataset.couleur); try { localStorage.setItem('carnets-couleur', couleur); } catch (e) {}
+  b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+
 /* ---------- état ---------- */
 let db = null, downloads = null, sample = null, assets = null;
 const BUREAU = !window.CARNETS_LOCAL, LIB = BUREAU ? 'lib/' : '';
@@ -565,9 +596,8 @@ function rendreAccueil() {
   <p class="sub">Préparer l'itinéraire, suivre le réel sur place, raconter au retour.</p>
   <h2>Voyages</h2>
   <div class="cards">${vs.map(v => `
-    <a class="card" href="#v-${esc(v.id)}"><b>${esc(titreNet(v.titre))}</b>
-      <span class="tag ${v.restauration ? 'alerte' : v.statut === 'en cours' ? 'encours' : ''}">${v.restauration ? 'restauration non terminée' : esc(v.statut || 'en préparation')}</span></a>`).join('')}
-    <button class="card" data-a="nouveau-voyage"><b>+ Nouveau voyage</b><span class="r">Titre et date de départ, puis les étapes.</span></button>
+    <a class="card" href="#v-${esc(v.id)}"><b>${esc(titreNet(v.titre))}</b>${v.restauration ? '<span class="tag alerte">restauration non terminée</span>' : ''}</a>`).join('')}
+    <button class="card" data-a="nouveau-voyage"><b>+ Nouveau voyage</b><span class="r">Un nom, puis les étapes.</span></button>
   </div>
   ${S.charge.v && !vs.length ? '<p class="vide">Aucun voyage pour l\'instant.</p>' : ''}
   <h2>Sauvegarde</h2>
@@ -590,11 +620,11 @@ function quitterVoyage() {
 function rendreVoyage(id) {
   const v = S.voyages.get(id);
   if (!v) { app.innerHTML = S.charge.v ? '<h1>Voyage introuvable</h1><p><a href="#">Retour à l\'accueil</a></p>' : '<p class="vide">Chargement…</p>'; return; }
-  if (S.cur !== id) { quitterVoyage(); S.cur = id; ecouterEtapes(id); if (v.statut === 'en cours') majTaux(id); try { localStorage.setItem('carnets-dernier', id); } catch (e) {} }
+  if (S.cur !== id) { quitterVoyage(); S.cur = id; ecouterEtapes(id); try { localStorage.setItem('carnets-dernier', id); } catch (e) {} }
   document.title = titreNet(v.titre); document.body.classList.add('en-voyage');
-  if (!S.vueItin) S.vueItin = v.statut === 'terminé' ? 'carte' : 'liste';   // la liste tant qu'on prépare ou qu'on voyage, avec l'étape du jour ; la carte pour un voyage fini
-  const itin = S.onglet === 'itin', avecCarte = itin && (BUREAU || S.vueItin === 'carte'), avecListe = itin && (BUREAU || S.vueItin === 'liste');
-  const cle = id + ':' + S.onglet + ':' + S.lecture + (itin && !BUREAU ? ':' + S.vueItin : '');
+  const vueItin = S.vueItin || (phase(v) === 'terminé' ? 'carte' : 'liste');   // la liste tant qu'on prépare ou qu'on voyage, avec l'étape du jour ; la carte pour un voyage fini
+  const itin = S.onglet === 'itin', avecCarte = itin && (BUREAU || vueItin === 'carte'), avecListe = itin && (BUREAU || vueItin === 'liste');
+  const cle = id + ':' + S.onglet + ':' + S.lecture + (itin && !BUREAU ? ':' + vueItin : '');
   if (app.dataset.vue !== cle) {
     app.dataset.vue = cle; app.dataset.mode = !BUREAU && avecCarte ? 'carte' : S.onglet;
     fermerCarte();
@@ -625,15 +655,23 @@ function majVoyage() {
   const v = S.voyages.get(S.cur); if (!v) return;
   const L = liste();
   $('#vhead').innerHTML = `<div class="barre-v"><a class="ico" href="#" aria-label="Tous les voyages">${IC.retour}</a><h1>${esc(titreNet(v.titre))}</h1>
-      ${!BUREAU && S.onglet === 'itin' ? `<span class="seg">${[['carte', 'Carte'], ['liste', 'Liste des étapes']].map(([x, lib]) => `<button data-a="vue-itin" data-v="${x}" aria-pressed="${S.vueItin === x}" aria-label="${lib}" title="${lib}">${IC[x]}</button>`).join('')}</span>` : ''}
+      ${!BUREAU && S.onglet === 'itin' ? `<span class="seg">${[['carte', 'Carte'], ['liste', 'Liste des étapes']].map(([x, lib]) => `<button data-a="vue-itin" data-v="${x}" aria-pressed="${(S.vueItin || 'liste') === x}" aria-label="${lib}" title="${lib}">${IC[x]}</button>`).join('')}</span>` : ''}
       <button class="ico" data-a="menu-voyage" aria-label="Menu du voyage">${IC.menu}</button></div>${v.restauration ? '<p class="alerte">Restauration non terminée : ce voyage peut mélanger l\'ancienne et la nouvelle version. Depuis l\'accueil, relancez-la avec le même fichier et choisissez « Écraser ».</p>' : ''}`;
   if (S.onglet === 'itin') { majListe(L); majCarte(L); majEncarts(L); } else if (S.onglet === 'carnet') majCarnet(); else if (S.onglet === 'depenses') majDepenses(); else if (S.onglet === 'docs') majDocs(); else majBilan();
 }
 function menuVoyage() {
   const v = S.voyages.get(S.cur);
-  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Modifier le voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Page à partager', 'data-a="page-apercu"'], ['Exporter', 'data-a="exporter"']]);
+  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Modifier le nom du voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Page à partager', 'data-a="page-apercu"'], ['Exporter', 'data-a="exporter"'], ['Supprimer le voyage', 'data-a="suppr-voyage"', 'danger']]);
 }
 /* jour du voyage : rang depuis le départ (0 = premier jour), et étape où l'on dort ce soir-là */
+const durees = new Map();   // nuits de chaque voyage, lues dans ses étapes
+const compterNuits = L => L.reduce((t, e) => t + (e.nuits || 0), 0);
+async function lireDurees(ids = [...S.voyages.keys()]) {
+  await Promise.all(ids.map(async id => { try { durees.set(id, compterNuits((await db.collection('voyages/' + id + '/etapes').get()).docs.map(d => d.data()))); } catch (e) { /* durée inconnue : voyage tenu pour en cours */ } }));
+}
+function phase(v) {   // déduite des dates : il n'y a plus de statut à tenir à jour
+  const r = rangDuJour(v), n = durees.get(v.id); return r === null || r < 0 ? 'en préparation' : n && r > n ? 'terminé' : 'en cours';
+}
 function rangDuJour(v) { return v.depart ? Math.round((jour(today(), 0) - jour(v.depart, 0)) / 864e5) : null; }
 function etapeDuJour(L, v) {
   const d = rangDuJour(v); if (d === null || d < 0) return null;
@@ -1352,7 +1390,8 @@ const lireTaux = (async devise => {   // un relevé par jour, toutes devises
 });
 const figer = v => (v.depenses || []).map(d => d.taux || d.devise === 'EUR' || !(v.taux > 0) ? d : { ...d, taux: v.taux });   // les dépenses déjà saisies gardent leur taux
 async function majTaux(id, force) {   // rend true si le taux est du jour
-  const v = S.voyages.get(id); if (!v?.devise || v.devise === 'EUR' || (!force && (v.tauxLe === today() || v.statut === 'terminé'))) return v?.tauxLe === today();
+  if (!force) await lireDurees([id]);
+  const v = S.voyages.get(id); if (!v?.devise || v.devise === 'EUR' || (!force && (v.tauxLe === today() || phase(v) === 'terminé'))) return v?.tauxLe === today();
   try { const t = await lireTaux(v.devise); await modifier(cheV(id), x => x.devise === v.devise ? { depenses: figer(x), taux: +t.toPrecision(6), tauxLe: today() } : { devise: x.devise }); return true; } catch (e) { return false; }
 }
 function montantsProposes(t) {   // montants ronds (1, 2, 5, 10…) entre 50 centimes et 100 €
@@ -1433,7 +1472,7 @@ function actionLot3(a, b, id) {
 const MODES_P = { terre: ['Route', '#b5651d', ''], bateau: ['Bateau', '#1f7a8c', '3 13'], vol: ['Avion', '#c2410c', '18 13'] };
 function etapesPartagees(v, E) {
   const L = calcul(E, v.depart).filter(e => e.statut !== 'annule'), r = rangDuJour(v);
-  return r === null || r < 0 || v.statut === 'terminé' ? L : L.filter(e => e.j0 <= r);   // voyage pas commencé : tout le programme
+  return r === null || r < 0 || phase(v) === 'terminé' ? L : L.filter(e => e.j0 <= r);   // voyage pas commencé : tout le programme
 }
 const nomHeb = t => String(t || '').trim().split(/\n|,|;|\(|\s[-–—·:]\s|:\s|https?:/)[0].trim().slice(0, 80);   // le champ peut contenir l'adresse et des impressions : seul le nom sort
 function phrases(t) {   // une ligne par idée ; « 23 : visite » devient « Le 23 : visite »
@@ -1478,7 +1517,7 @@ async function pageVoyage(v, E) {
   const titre = ids => (v.encarts || []).find(x => ids.includes(x.de) && ids.includes(x.a))?.titre || nomCourt(A.find(e => ids.includes(e.id)).nom) + '…';
   const c = lieux.length ? cartePage(lieux, trajets, 1350, titre) : null;
   const zooms = (c?.zooms || []).map(g => { const ids = g.flatMap(x => x.ids); return `<figure><figcaption>${esc(titre(ids).replace('…', ' et alentours'))}, de plus près</figcaption>${cartePage(g, trajets.filter(t => ids.includes(t[0]) && ids.includes(t[1])), 800, titre).svg}</figure>`; }).join('');
-  const nuits = L.reduce((t, e) => t + (e.nuits || 0), 0), r = rangDuJour(v), fin = v.depart ? jour(v.depart, r !== null && r >= 0 && v.statut !== 'terminé' ? Math.min(r, nuits) : nuits) : null, deb = v.depart ? jour(v.depart, 0) : null;
+  const nuits = L.reduce((t, e) => t + (e.nuits || 0), 0), r = rangDuJour(v), fin = v.depart ? jour(v.depart, r !== null && r >= 0 && phase(v) !== 'terminé' ? Math.min(r, nuits) : nuits) : null, deb = v.depart ? jour(v.depart, 0) : null;
   const dates = deb ? `Du ${jourMois(deb)}${deb.getUTCFullYear() === fin.getUTCFullYear() ? '' : ' ' + deb.getUTCFullYear()} au ${jourMois(fin)} ${fin.getUTCFullYear()}` : '';
   const liste = l => l.length > 1 ? `<ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : l.map(x => `<p>${esc(x)}</p>`).join('');
   const corps = L.map(e => {
@@ -1622,9 +1661,16 @@ async function ecrireSaisie() {   // une écriture à la fois ; si elle échoue,
 }
 
 function ecouterEtapes(id) {
+  let premiers = true;
   S.etapes = [];
   unsubEtapes = db.collection('voyages/' + id + '/etapes').orderBy('ordre').onSnapshot(s => {
     S.etapes = s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, ...avecSaisie(x, aEcrire.get(id + '/' + d.id)?.champs), statut: 'prevu' }; });   // la saisie en attente prime
+    durees.set(id, compterNuits(S.etapes));
+    if (premiers) {   // la durée, donc la fin du voyage, n'est connue qu'ici
+      premiers = false; const v = S.voyages.get(id);
+      if (v && phase(v) === 'en cours') majTaux(id);
+      if (v && !BUREAU && S.vueItin === null) { S.vueItin = phase(v) === 'terminé' ? 'carte' : 'liste'; if (S.cur === id && !occupe()) return rendre(); }
+    }
     if (S.cur === id) { if (occupe()) { enAttente = true; rafraichirChamps(); } else majVoyage(); }
   }, e => { noterErreur('étapes', e); toast('Étapes inaccessibles : ' + e.message); });
   S.docs = [];
@@ -1642,9 +1688,10 @@ if (raccourci) history.replaceState(null, '', location.pathname + location.hash)
 function voyageRaccourci(voulu) {
   const ok = [...S.voyages.values()].filter(voulu), recent = l => l.sort((a, b) => (b.depart || '').localeCompare(a.depart || ''))[0];
   let dernier = null; try { dernier = localStorage.getItem('carnets-dernier'); } catch (e) {}
-  return recent(ok.filter(v => v.statut === 'en cours')) || ok.find(v => v.id === dernier) || recent(ok);
+  return recent(ok.filter(v => phase(v) === 'en cours')) || ok.find(v => v.id === dernier) || recent(ok);
 }
-function lancerRaccourci(action) {
+async function lancerRaccourci(action) {
+  await lireDurees();
   const v = voyageRaccourci(action === 'depense' ? reglesOk : () => true);
   if (!v) { toast(action === 'depense' ? 'Réglez d\'abord les dépenses d\'un voyage (onglet Dépenses).' : 'Créez d\'abord un voyage.'); return false; }
   history.replaceState(null, '', location.pathname + '#v-' + v.id);
@@ -1665,7 +1712,7 @@ async function demarrer() {
   db.collection('voyages').onSnapshot(s => {
     S.voyages = new Map(s.docs.map(d => { const v = { id: d.id, ...d.data() }; if (Array.isArray(v.depenses)) v.depenses = v.depenses.map(x => ({ ...x, cat: normCat(x.cat) })); return [d.id, v]; }));
     if (!s.metadata.fromCache) { S.charge.v = true; clearTimeout(t); etat.textContent = ''; }
-    if (S.charge.v && raccourci) { const a = raccourci; raccourci = null; if (lancerRaccourci(a)) return; }
+    if (S.charge.v && raccourci) { const a = raccourci; raccourci = null; lancerRaccourci(a).then(ok => { if (!ok) rendre(); }); return; }
     if (S.cur && !s.metadata.fromCache && !S.voyages.has(S.cur)) {   // voyage supprimé, ici ou dans une autre fenêtre
       if (S.suppression !== S.cur) toast('Ce voyage a été supprimé dans une autre fenêtre.');
       location.hash = ''; return;
@@ -1718,21 +1765,18 @@ function confirmer(msg, libelle = 'Supprimer') {
   });
 }
 
-function dlgVoyage(v) {
-  const n = !v; v = v || { titre: '', statut: 'en préparation', depart: '' };
-  ouvrir(`<h3>${n ? 'Nouveau voyage' : 'Modifier le voyage'}</h3>
-    <label>Titre<input name="titre" required value="${esc(v.titre)}"></label>
-    <div class="cols"><label>Date de départ<input type="date" name="depart" value="${esc(v.depart || '')}"></label>
-    <label>Statut<select name="statut">${STATUTS_V.map(s => `<option ${s === v.statut ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
-    <div class="btns">${n ? '' : '<button value="suppr" class="danger gauche" formnovalidate>Supprimer le voyage</button>'}<button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
+function dlgVoyage(v) {   // le nom seul : la date se règle dans la première étape
+  const n = !v; v = v || { titre: '' };
+  ouvrir(`<h3>${n ? 'Nouveau voyage' : 'Modifier le nom du voyage'}</h3>
+    <label>Nom<input name="titre" required value="${esc(v.titre)}"></label>
+    <div class="btns"><button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
   async (b, f) => {
-    if (b === 'suppr') { dlg.close(); return supprimerVoyage(v.id), false; }
-    const d = { titre: f.get('titre').trim(), depart: f.get('depart'), statut: f.get('statut'), maj: Date.now() };
+    const d = { titre: f.get('titre').trim(), maj: Date.now() }; if (!d.titre) return false;
     if (n) {
       const id = rid();
-      await ecrire(() => refV(id).set({ ...d, cree: Date.now() }));
+      await ecrire(() => refV(id).set({ ...d, depart: '', cree: Date.now() }));
       location.hash = 'v-' + id;
-    } else await ecrire(() => refV(v.id).update(d), 'Voyage enregistré');
+    } else await ecrire(() => refV(v.id).update(d), 'Nom enregistré');
   });
 }
 async function supprimerVoyage(id) {
@@ -1757,9 +1801,11 @@ let brouillon = null, nomPlacer = '';
 function dlgEtape(e) {
   const n = !e?.id; e = e || { nom: '', nuits: 1, arrivee: 'terre', statut: 'prevu', transit: false };
   const v = S.voyages.get(S.cur);
+  const premiere = !S.etapes.length || S.etapes[0].id === e.id;   // elle porte la date de départ du voyage
   const calc = !n && calcul(S.etapes, v.depart).find(x => x.id === e.id);
   ouvrir(`<h3>${n ? 'Nouvelle étape' : 'Modifier l\'étape'}</h3>
     <label>Nom<input name="nom" required value="${esc(e.nom)}" placeholder="Ville, île, nuit en bus…"></label>
+    ${premiere ? `<label>Date d'arrivée (1er jour du voyage)<input type="date" name="debut" value="${esc(e.debut ?? v.depart ?? '')}"></label>` : ''}
     <label class="chk"><input type="checkbox" name="transit" ${e.transit ? 'checked' : ''}> Transit de nuit (bus, train, bateau de nuit) : pas de point sur la carte</label>
     <div class="cols3"><label>Latitude<input name="lat" inputmode="decimal" value="${Number.isFinite(e.lat) ? e.lat : ''}"></label>
       <label>Longitude<input name="lon" inputmode="decimal" value="${Number.isFinite(e.lon) ? e.lon : ''}"></label>
@@ -1767,7 +1813,7 @@ function dlgEtape(e) {
     ${sample ? `<div class="rangee"><button value="trouver" formnovalidate>Trouver les coordonnées${sample.json ? ' avec Claude' : ''}</button>${sample.json ? '' : OSM}<span id="geo" class="vide" style="font-size:14px"></span></div>` : ''}
     <div class="cols"><label>Nuits<input type="number" name="nuits" min="0" max="90" value="${e.nuits ?? 1}"></label>
       <label>Arrivée par<select name="arrivee">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${k === (e.arrivee || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    ${calc ? `<p class="vide" style="margin:0;font-size:14px">Dates calculées : <b>${esc(calc.dates)}</b></p>` : ''}
+    ${!premiere && calc?.dates ? `<p class="vide" style="margin:0;font-size:14px">Dates : <b>${esc(calc.dates)}</b>, déduites de la 1re étape et des nuits</p>` : ''}
     <label>Ce qu'on y fait<textarea name="quoi">${esc(e.quoi || '')}</textarea></label>
     ${n ? '' : `<div><div style="font-size:14px;color:var(--muted)">Traces GPX (parcours réel affiché sur la carte)</div><div class="gpx-l" id="gpx-l">${listeGpx(e)}</div>
       <label class="chk" style="cursor:pointer;margin-top:6px"><span style="border:1px solid var(--line);border-radius:6px;padding:6px 12px;background:var(--paper);color:var(--fg)">Importer un fichier GPX</span><input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" id="gpx-in" data-e="${esc(e.id)}" hidden></label></div>`}
@@ -1776,7 +1822,7 @@ function dlgEtape(e) {
   async (b, f) => {
     const num = x => { const s = String(x ?? '').trim().replace(',', '.'); return s === '' ? null : Number(s); };
     const d = { nom: (f.get('nom') || '').trim(), transit: f.get('transit') === 'on', lat: num(f.get('lat')), lon: num(f.get('lon')), nuits: Math.max(0, parseInt(f.get('nuits')) || 0), arrivee: f.get('arrivee'), quoi: (f.get('quoi') || '').trim(), etiquette: f.get('etiquette') };
-    if (b === 'placer') { brouillon = { ...e, ...d }; dlg.close(); debutPlacement(brouillon.nom, ll => { if (ll) { brouillon.lat = +ll.lat.toFixed(5); brouillon.lon = +ll.lng.toFixed(5); } const x = brouillon; brouillon = null; dlgEtape(x); }); return false; }
+    if (b === 'placer') { brouillon = { ...e, ...d, debut: f.get('debut') ?? undefined }; dlg.close(); debutPlacement(brouillon.nom, ll => { if (ll) { brouillon.lat = +ll.lat.toFixed(5); brouillon.lon = +ll.lng.toFixed(5); } const x = brouillon; brouillon = null; dlgEtape(x); }); return false; }
     if (b === 'trouver') { trouver(d.nom); return false; }
     if (b && b.startsWith('gpx-suppr-')) { await supprimerGpx(e.id, b.slice(10)); return false; }
     if (b === 'suppr') {
@@ -1789,6 +1835,7 @@ function dlgEtape(e) {
     }
     if (!d.nom) return false;
     if ((d.lat != null && !(Math.abs(d.lat) <= 90)) || (d.lon != null && !(Math.abs(d.lon) <= 180))) { toast('Coordonnées invalides'); return false; }
+    if (premiere && f.get('debut') !== (v.depart || '')) await ecrire(() => refV(v.id).update({ depart: f.get('debut') || '' }));
     if (n) {
       const id = rid(), ordre = S.etapes.length ? Math.max(...S.etapes.map(x => x.ordre || 0)) + 1 : 1;
       await ecrire(() => refE(S.cur, id).set({ ...d, ordre, hebergement: '', jours: [], depart: '', cree: Date.now() }), 'Étape ajoutée');
@@ -1877,7 +1924,7 @@ async function exportJSON() {
     if (e.transit) return { transit: true, ...o };
     return { id: slug(e.nom.replace(/\s*\(.*\)/, '')), ...o, lat: e.lat, lon: e.lon, ...(e.arrivee ? { arrivee: e.arrivee } : {}), ...(e.etiquette ? { etiquette: e.etiquette } : {}) };
   });
-  const j = { titre: v.titre, sousTitre: v.sousTitre || '', statut: v.statut || '', misAJour: `${d}/${m}/${y}`, note: 'Tracés indicatifs.', etapes };
+  const j = { titre: v.titre, sousTitre: v.sousTitre || '', statut: phase(v), misAJour: `${d}/${m}/${y}`, note: 'Tracés indicatifs.', etapes };
   await telecharger(slug(v.titre) + '.json', JSON.stringify(j, null, 2));
 }
 async function exportCarnet() {
@@ -2777,6 +2824,9 @@ document.addEventListener('click', async ev => {
   else if (a === 'onglet') { S.onglet = b.dataset.o; S.lecture = false; S.montrerJour = true; scrollTo(0, 0); rendre(); }
   else if (a === 'vue-itin') { if (S.vueItin !== b.dataset.v) { S.vueItin = b.dataset.v; S.montrerJour = true; scrollTo(0, 0); rendre(); } }
   else if (a === 'menu-voyage') menuVoyage();
+  else if (a === 'menu-accueil') menuAccueil();
+  else if (a === 'convertir-accueil') lancerRaccourci('convertir');
+  else if (a === 'suppr-voyage') supprimerVoyage(S.cur);
   else if (/^(note|photo|cv-|convertir)/.test(a)) actionLot3(a, b, id);
   else if (a === 'page-apercu') fichePartage();
   else if (a === 'page-partager' || a === 'page-enregistrer') envoyerPage(a);

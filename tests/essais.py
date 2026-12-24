@@ -110,8 +110,8 @@ def _(nav, base):
 @essai('Créer un voyage, une étape et une dépense, puis rouvrir l\'appli')
 def _(nav, base):
     t = Tel(nav, base, donnees=False); pg = t.pg
-    pg.click('[data-a=nouveau-voyage]'); pg.fill('dialog [name=titre]', 'Week-end'); pg.fill('dialog [name=depart]', '2030-06-01'); pg.click('dialog button.pri[value=ok]')
-    pg.click('button[data-a=etape].pri'); pg.fill('dialog [name=nom]', 'Turin'); pg.fill('dialog [name=lat]', '45,07'); pg.fill('dialog [name=lon]', '7,68'); pg.click('dialog button.pri[value=ok]'); expect(t.etape('Turin')).to_be_visible()
+    pg.click('[data-a=nouveau-voyage]'); pg.fill('dialog [name=titre]', 'Week-end'); pg.click('dialog button.pri[value=ok]')
+    pg.click('button[data-a=etape].pri'); pg.fill('dialog [name=nom]', 'Turin'); pg.fill('dialog [name=debut]', '2030-06-01'); pg.fill('dialog [name=lat]', '45,07'); pg.fill('dialog [name=lon]', '7,68'); pg.click('dialog button.pri[value=ok]'); expect(t.etape('Turin')).to_be_visible()
     pg.reload(); expect(t.etape('Turin')).to_be_visible(); t.vue('carte'); expect(pg.locator('#carte .pt')).to_have_count(1); expect(pg.locator('#app')).not_to_contain_text('Départ'); t.onglet('bilan'); expect(pg.locator('.dates-v')).to_contain_text('1/6 → 2/6/2030')
     return t
 
@@ -212,7 +212,7 @@ def _(nav, base):
     t = Tel(nav, base); pg = t.pg; t.carte()
     with pg.expect_download() as d: pg.click('button[title^="Image de partage"]')
     f = TMP / 'image.png'; d.value.save_as(f); o = f.read_bytes(); taille = (int.from_bytes(o[16:20], 'big'), int.from_bytes(o[20:24], 'big')); assert taille == (1080, 1920) and len(o) > 20000, f'image {taille}, {len(o)} octets'
-    t.onglet('bilan'); t.menu('modif-voyage'); pg.click('dialog button[value=suppr]'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale() and not t.base_locale('fichiers'), 'restes après suppression'
+    t.onglet('bilan'); t.menu('suppr-voyage'); pg.click('dialog button[value=oui]'); expect(pg.locator('#toast')).to_have_text('Voyage supprimé', timeout=60000); assert not t.base_locale() and not t.base_locale('fichiers'), 'restes après suppression'
     return t
 
 @essai('Deux fenêtres ouvertes : rien ne s\'efface (v0.9.3)')
@@ -223,7 +223,7 @@ def _(nav, base):
     for pg in (A, B): pg.click('[data-o=carnet]'); pg.click('[data-a=tout-deplier]')
     A.locator('textarea[data-e=e3][data-k=j0]').fill('Vu par A'); B.locator('textarea[data-e=e3][data-k=j1]').fill('Vu par B'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Vu par A', 'Vu par B'], 'un texte du carnet a été effacé')
     expect(A.locator('textarea[data-e=e3][data-k=j1]')).to_have_value('Vu par B')
-    t.menu('modif-voyage', B); B.click('dialog button[value=suppr]'); B.click('dialog button[value=oui]'); expect(A.locator('h1')).to_have_text('Mes voyages'); expect(A.locator('#toast')).to_contain_text('autre fenêtre')
+    t.menu('suppr-voyage', B); B.click('dialog button[value=oui]'); expect(A.locator('h1')).to_have_text('Mes voyages'); expect(A.locator('#toast')).to_contain_text('autre fenêtre')
     return t
 
 @essai('Texte tapé juste avant de fermer ou de recharger la page (v0.9.3)')
@@ -455,8 +455,9 @@ def _(nav, base):
 
 @essai('Taux du jour et convertisseur : dépenses figées, table, repères, hors ligne (v0.12.0)')
 def _(nav, base):
+    import datetime
     taux = [64]; t = Tel(nav, base, donnees=False); pg = t.pg; pg.route('https://open.er-api.com/**', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*'}, content_type='application/json', body=json.dumps(dict(rates=dict(PHP=taux[0], USD=1.16)))) if taux[0] else r.abort())
-    t.restaurer(voyage()); t.ouvrir(); attendre(lambda: t.lu('')['taux'] == 64, 'taux du jour non repris'); assert t.lu('')['depenses'][0]['taux'] == 60; t.onglet('depenses'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('10,00')); t.depense(640); attendre(lambda: [d['taux'] for d in t.lu('')['depenses']] == [60, 64], 'taux de la dépense'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('20,00'))
+    t.restaurer(voyage(depart=(datetime.date.today() - datetime.timedelta(days=3)).isoformat())); t.ouvrir(); attendre(lambda: t.lu('')['taux'] == 64, 'taux du jour non repris'); assert t.lu('')['depenses'][0]['taux'] == 60; t.onglet('depenses'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('10,00')); t.depense(640); attendre(lambda: [d['taux'] for d in t.lu('')['depenses']] == [60, 64], 'taux de la dépense'); expect(pg.locator('.bilan-dep b').first).to_have_text(re.compile('20,00'))
     t.menu('convertir'); pg.fill('#cv-in', '850'); expect(pg.locator('#cv-res')).to_have_text(re.compile('13,28')); expect(pg.locator('#cv-bon')).to_contain_text('62,72'); expect(pg.locator('#cv-table tr')).to_have_count(7)
     taux[0] = 70; pg.click('[data-a=cv-maj]'); expect(pg.locator('#cv-res')).to_have_text(re.compile('12,14')); expect(pg.locator('#cv-bon')).to_contain_text('68,60'); expect(pg.locator('#cv-table')).to_contain_text('7,14'); taux[0] = 0; pg.click('[data-a=cv-maj]'); expect(pg.locator('#toast')).to_contain_text('dernier taux connu'); assert t.lu('')['taux'] == 70
     pg.click('[data-a=cv-montants]'); pg.fill('[name=plus]', '350'); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#cv-table')).to_contain_text('5,00'); pg.click('.tete-f button'); assert pg.evaluate('document.documentElement.scrollWidth') <= 390
@@ -475,6 +476,21 @@ def _(nav, base):
     for mot in ('Le 3 : &lt;b&gt;marché', 'Hébergement : Hotel Bleu<', 'Temple', '<svg'): assert mot in h, mot
     for mot in ('PRIVE', 'PASFAITE', '<script', 'http://', 'https://'): assert mot not in h, mot
     assert x.value.suggested_filename.endswith('-voyage.html'); p = t.cx.new_page(); p.goto(f.as_uri()); assert p.evaluate('document.documentElement.scrollWidth <= innerWidth'); n = p.locator('ol > li').count(); assert 0 < n < len(etapes), f'étapes à venir non écartées : {n} sur {len(etapes)}'; p.close(); return t
+
+@essai('Couleur, nom du voyage, date dans la 1re étape, voyage fini reconnu à ses dates (v0.14.0)')
+def _(nav, base):
+    import datetime
+    jour = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat(); fini = voyage(id='fini', titre='Fini', depart=jour(-13), statut='en cours'); cours = voyage(depart=jour(-20), statut='terminé'); cours['etapes'][7]['nuits'] = 15
+    t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(fini, cours); t.accueil(); expect(pg.locator('a.card')).to_have_count(2); expect(pg.locator('.cards')).not_to_contain_text('en cours')
+    accent = lambda: pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent')"); barre = lambda: pg.get_attribute('meta[name=theme-color]', 'content')
+    pg.click('#b-menu'); expect(pg.locator('.pastilles button')).to_have_count(20); assert pg.evaluate("document.querySelector('dialog').scrollWidth <= innerWidth"); pg.click('[data-couleur=lavande]'); expect(pg.locator('[data-couleur=lavande]')).to_have_attribute('aria-pressed', 'true'); pg.click('dialog [data-a=fermer]')
+    t.accueil(); assert '#a79cec' in accent() and barre() == '#6958cf', (accent(), barre())
+    pg.click('#b-conv'); expect(pg.locator('#cv-in')).to_be_visible(); assert pg.url.endswith('#v-essai'), f'convertisseur ouvert sur le voyage fini : {pg.url}'; pg.click('.tete-f button'); expect(pg.locator('#b-conv')).to_be_hidden()
+    pg.goto(base + '#v-fini'); expect(pg.locator('[data-v=carte]')).to_have_attribute('aria-pressed', 'true'); expect(pg.locator('#carte')).to_be_visible()
+    t.ouvrir(); t.menu('modif-voyage'); expect(pg.locator('dialog input')).to_have_count(1); pg.fill('dialog [name=titre]', 'Sicile'); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#vhead h1')).to_have_text('Sicile')
+    t.modifier('Palerme'); expect(pg.locator('dialog [name=debut]')).to_have_count(0); pg.click('dialog button[value=annuler]')
+    pg.locator('li.et .num').first.click(); pg.click('dialog.feuille [data-a=etape]'); pg.fill('dialog [name=debut]', '2031-03-01'); pg.click('dialog button.pri[value=ok]'); expect(t.etape('Palerme')).to_contain_text('4–5/3'); assert t.lu('')['depart'] == '2031-03-01'
+    return t
 
 
 # ---------- lancement ----------
