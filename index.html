@@ -390,6 +390,7 @@ table.cv button{width:100%;display:flex;justify-content:space-between;border:0;b
 .bon{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px}
 .bon dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-variant-numeric:tabular-nums}.bon dt{font-weight:600}.bon dd{margin:0}
 .bon p{margin:0;font-size:14px;color:var(--muted)}
+#apercu-p{width:100%;height:62vh;border:1px solid var(--line);border-radius:8px;background:#fff}
 .puces{display:flex;flex-wrap:wrap;gap:8px}
 #visio{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#111;color:#fff;overflow:hidden}
 #visio .zone-img{position:absolute;inset:0;touch-action:none;cursor:grab;overflow:hidden}
@@ -429,7 +430,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.12.0';
+const VERSION_APPLI = '0.13.0';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -630,7 +631,7 @@ function majVoyage() {
 }
 function menuVoyage() {
   const v = S.voyages.get(S.cur);
-  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Modifier le voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Exporter', 'data-a="exporter"']]);
+  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Modifier le voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Page à partager', 'data-a="page-apercu"'], ['Exporter', 'data-a="exporter"']]);
 }
 /* jour du voyage : rang depuis le départ (0 = premier jour), et étape où l'on dort ce soir-là */
 function rangDuJour(v) { return v.depart ? Math.round((jour(today(), 0) - jour(v.depart, 0)) / 864e5) : null; }
@@ -1425,6 +1426,106 @@ function actionLot3(a, b, id) {
   else if (a === 'cv-sens') { const v = S.voyages.get(S.cur), m = lireMontant(saisieCv); if (m > 0) { const r = sensCv === 'loc' ? m / v.taux : m * v.taux; saisieCv = String(+r.toFixed(sensCv === 'loc' || v.taux < 10 ? 2 : 0)).replace('.', ','); } sensCv = sensCv === 'loc' ? 'eur' : 'loc'; const i = $('#cv-in'); i.value = saisieCv; majCv(); i.focus(); }
   else if (a === 'cv-prendre') { sensCv = 'loc'; saisieCv = String(b.dataset.m).replace('.', ','); $('#cv-in').value = saisieCv; majCv(); dlg.scrollTo({ top: 0 }); }
   else if (a === 'cv-maj') { b.disabled = true; majTaux(S.cur, true).then(ok => { toast(ok ? 'Taux à jour' : 'Pas de réseau : dernier taux connu gardé'); if (b.isConnected) { b.disabled = false; majCv(); } }); }
+}
+
+/* ---------- page à partager : un seul fichier HTML, sans script ni réseau (v0.13.0) ---------- */
+/* étapes déjà commencées, « ce qu'on y fait », activités cochées, nom de l'hébergement et carte ; rien d'autre ne sort */
+const MODES_P = { terre: ['Route', '#b5651d', ''], bateau: ['Bateau', '#1f7a8c', '3 13'], vol: ['Avion', '#c2410c', '18 13'] };
+function etapesPartagees(v, E) {
+  const L = calcul(E, v.depart).filter(e => e.statut !== 'annule'), r = rangDuJour(v);
+  return r === null || r < 0 || v.statut === 'terminé' ? L : L.filter(e => e.j0 <= r);   // voyage pas commencé : tout le programme
+}
+const nomHeb = t => String(t || '').trim().split(/\n|,|;|\(|\s[-–—·:]\s|:\s|https?:/)[0].trim().slice(0, 80);   // le champ peut contenir l'adresse et des impressions : seul le nom sort
+function phrases(t) {   // une ligne par idée ; « 23 : visite » devient « Le 23 : visite »
+  return String(t || '').split(/\n+|\s+·\s+/).map(x => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean).map(x => { x = x.replace(/^(\d{1,2}(?:\/\d{1,2})?)\s*:\s*/, 'Le $1 : '); return x[0].toUpperCase() + x.slice(1); });
+}
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const jourMois = d => (d.getUTCDate() === 1 ? '1er' : d.getUTCDate()) + ' ' + MOIS[d.getUTCMonth()];
+function duAu(v, j0, n) {
+  if (!v.depart) return ''; const a = jour(v.depart, j0), b = jour(v.depart, j0 + n); if (!n) return 'Le ' + jourMois(a);
+  return `Du ${a.getUTCMonth() === b.getUTCMonth() ? (a.getUTCDate() === 1 ? '1er' : a.getUTCDate()) : jourMois(a)} au ${jourMois(b)}`;
+}
+function cartePage(lieux, trajets, hMax, titre) {   // carte dessinée en SVG, avec les zones trop serrées à montrer à part
+  const W = 1000, bord = 95, R = 27, P = lieux.map(x => ({ ...x, u: x.lon / 360 + .5, w: .5 - Math.log(Math.tan(Math.PI / 4 + x.lat * Math.PI / 360)) / (2 * Math.PI) }));
+  const mn = k => Math.min(...P.map(x => x[k])), mx = k => Math.max(...P.map(x => x[k])), s = Math.min((W - 2 * bord - 90) / Math.max(mx('u') - mn('u'), 2e-5), (hMax - 2 * bord) / Math.max(mx('w') - mn('w'), 2e-5));
+  const H = Math.round(Math.max(480, Math.min(hMax, (mx('w') - mn('w')) * s + 2 * bord))), o = LF.point(Math.round((mn('u') + mx('u')) / 2 * s - W / 2 + 45), Math.round((mn('w') + mx('w')) / 2 * s - H / 2));
+  P.forEach(x => { x.x = x.u * s - o.x; x.y = x.w * s - o.y; x.vx = x.x; x.vy = x.y; });
+  const groupes = [];   // points presque confondus à cette échelle
+  P.forEach(x => { const g = groupes.filter(g => g.some(y => Math.hypot(x.x - y.x, x.y - y.y) < 34)); const n = [x, ...g.flat()]; g.forEach(z => groupes.splice(groupes.indexOf(z), 1)); groupes.push(n); });
+  const zooms = groupes.filter(g => g.length > 2 && g.length < P.length), N = groupes.flatMap(g => zooms.includes(g) ? [{ zoom: g, x: g.reduce((t, y) => t + y.x, 0) / g.length, y: g.reduce((t, y) => t + y.y, 0) / g.length, ids: g.flatMap(y => y.ids), nums: g.flatMap(y => y.nums).sort((a, b) => a - b) }] : g);
+  N.forEach(n => { const k = n.nums; n.txt = n.zoom ? (k.at(-1) - k[0] === k.length - 1 ? `${k[0]}–${k.at(-1)}` : k.join(' · ')) : k.join(' · '); n.l = Math.max(2 * R, n.txt.length * 16 + 26); });
+  for (let t = 0; t < 60; t++) N.forEach((a, i) => N.slice(i + 1).forEach(b => {   // écarte les pastilles qui se touchent
+    const dx = b.x - a.x, dy = b.y - a.y, mx = (a.l + b.l) / 2 + 3 - Math.abs(dx), my = 2 * R + 3 - Math.abs(dy); if (mx <= 0 || my <= 0) return;
+    if (mx < my) { const d = (dx < 0 ? -1 : 1) * mx / 4; a.x -= d; b.x += d; } else { const d = (dy < 0 ? -1 : 1) * my / 4; a.y -= d; b.y += d; }
+  }));
+  const de = id => N.find(n => n.ids.includes(id)), m = { getZoom: () => Math.log2(s / 256), getPixelOrigin: () => o }, B = LF.bounds([0, 0], [W, H]), tr = nom => monde[nom] ? traceVisible(monde[nom], nom === 'terres', m, B, nom === 'terres' ? 3 : 0) : '';
+  const lignes = trajets.map(([a, b, mode]) => { const p = de(a), q = de(b); if (!p || !q || p === q) return ''; const [, c, d] = MODES_P[mode] || MODES_P.terre, f = n => n.toFixed(0), k = mode === 'vol' ? .18 : 0;
+    return `<path d="M${f(p.x)} ${f(p.y)}Q${f((p.x + q.x) / 2 + (q.y - p.y) * k)} ${f((p.y + q.y) / 2 - (q.x - p.x) * k)} ${f(q.x)} ${f(q.y)}" fill="none" stroke="${c}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${d}"/>`; }).join('');
+  const pris = N.map(n => [n.x - n.l / 2, n.y - R, n.x + n.l / 2, n.y + R]), touche = r => r[0] < 6 || r[2] > W - 6 || r[1] < 6 || r[3] > H - 6 || pris.some(p => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1]);
+  const noms = N.map(n => { const t = n.zoom ? titre(n.ids) : n.nom, l = t.length * 19.5, e = n.l / 2 + 10;
+    for (const [ax, x, y] of [['start', e, 0], ['end', -e, 0], ['middle', 0, -R - 24], ['middle', 0, R + 24], ['start', e - 12, -36], ['start', e - 12, 36], ['end', 12 - e, -36], ['end', 12 - e, 36]]) {
+      const x0 = n.x + x - (ax === 'end' ? l : ax === 'middle' ? l / 2 : 0), r = [x0, n.y + y - 19, x0 + l, n.y + y + 19]; if (touche(r)) continue; pris.push(r);
+      return `<text x="${(n.x + x).toFixed(0)}" y="${(n.y + y + 12).toFixed(0)}" text-anchor="${ax}" class="nom">${esc(t)}</text>`; }
+    return ''; }).join('');
+  const past = N.map(n => `<a href="#e${esc(n.nums[0])}"><rect x="${(n.x - n.l / 2).toFixed(0)}" y="${(n.y - R).toFixed(0)}" width="${n.l}" height="${2 * R}" rx="${R}" fill="#1d2a2c" stroke="#fff" stroke-width="4"/><text x="${n.x.toFixed(0)}" y="${(n.y + 10).toFixed(0)}" text-anchor="middle" class="num">${esc(n.txt)}</text></a>`).join('');
+  return { svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Carte du parcours"><rect width="${W}" height="${H}" fill="#d5e6ea"/><path d="${tr('terres')}" fill="#f4ecd8" stroke="#bba981" stroke-width="1.5" fill-rule="evenodd"/><path d="${tr('rivieres')}" fill="none" stroke="#9cc3cf" stroke-width="1.5"/><path d="${tr('frontieres')}" fill="none" stroke="#a5977a" stroke-width="2" stroke-dasharray="8 6"/>${lignes}${noms}${past}</svg>`, zooms };
+}
+async function pageVoyage(v, E) {
+  try { await chargerFond(); } catch (e) { noterErreur('fond de carte', e); }
+  const L = etapesPartagees(v, E), nums = numeros(L), A = L.filter(e => !e.transit && Number.isFinite(e.lat) && Number.isFinite(e.lon)), lieux = [];
+  A.forEach(e => { const n = nomCourt(e.nom), x = lieux.find(l => Math.abs(l.lat - e.lat) < .002 && Math.abs(l.lon - e.lon) < .002); if (x) { x.ids.push(e.id); x.nums.push(nums[e.id]); } else lieux.push({ lat: e.lat, lon: e.lon, nom: n, ids: [e.id], nums: [nums[e.id]] }); });
+  const trajets = A.slice(1).map((e, k) => [A[k].id, e.id, MODES_P[e.arrivee] ? e.arrivee : 'terre']), modes = Object.keys(MODES_P).filter(k => trajets.some(t => t[2] === k));
+  const titre = ids => (v.encarts || []).find(x => ids.includes(x.de) && ids.includes(x.a))?.titre || nomCourt(A.find(e => ids.includes(e.id)).nom) + '…';
+  const c = lieux.length ? cartePage(lieux, trajets, 1350, titre) : null;
+  const zooms = (c?.zooms || []).map(g => { const ids = g.flatMap(x => x.ids); return `<figure><figcaption>${esc(titre(ids).replace('…', ' et alentours'))}, de plus près</figcaption>${cartePage(g, trajets.filter(t => ids.includes(t[0]) && ids.includes(t[1])), 800, titre).svg}</figure>`; }).join('');
+  const nuits = L.reduce((t, e) => t + (e.nuits || 0), 0), r = rangDuJour(v), fin = v.depart ? jour(v.depart, r !== null && r >= 0 && v.statut !== 'terminé' ? Math.min(r, nuits) : nuits) : null, deb = v.depart ? jour(v.depart, 0) : null;
+  const dates = deb ? `Du ${jourMois(deb)}${deb.getUTCFullYear() === fin.getUTCFullYear() ? '' : ' ' + deb.getUTCFullYear()} au ${jourMois(fin)} ${fin.getUTCFullYear()}` : '';
+  const liste = l => l.length > 1 ? `<ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : l.map(x => `<p>${esc(x)}</p>`).join('');
+  const corps = L.map(e => {
+    const h = nomHeb(e.hebergement), P = phrases(e.quoi), F = (e.activites || []).filter(a => a.fait).sort((a, b) => a.j - b.j).map(a => a.nom);
+    if (e.transit) return `<li class="tr"><h2>${esc(e.nom)}</h2><p class="d">${esc(duAu(v, e.j0, e.nuits || 0))}</p>${liste(P)}</li>`;
+    return `<li id="e${nums[e.id]}"><span class="n">${nums[e.id]}</span><h2>${esc(e.nom)}</h2><p class="d">${esc([duAu(v, e.j0, e.nuits || 0), e.nuits ? pl(e.nuits, 'nuit').replace(' ', '\u00a0') : ''].filter(Boolean).join(' · '))}</p>${liste(P)}${F.length ? `<ul class="f">${F.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${h ? `<p class="h">Hébergement : ${esc(h)}</p>` : ''}</li>`;
+  }).join('\n');
+  const t = esc(titreNet(v.titre));
+  const html = `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t}</title><style>
+:root{color-scheme:light}*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#1d2a2c;font:17px/1.55 "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+header{background:#1f5c6b;color:#fff;padding:34px 20px 30px}header>*{max-width:1160px;margin:0 auto}
+h1{font:700 clamp(38px,9vw,62px)/1.05 Georgia,"Times New Roman",serif}header p{font-size:18px}
+main{max-width:1160px;margin:0 auto}
+figure{margin:0 0 22px}svg{display:block;width:100%;height:auto}figcaption{padding:0 20px 8px;font-weight:600}
+.nom{font:600 36px "Segoe UI",Roboto,Arial,sans-serif;fill:#1d2a2c;stroke:#fff;stroke-width:8px;stroke-linejoin:round;paint-order:stroke}.num{font:700 29px "Segoe UI",Roboto,Arial,sans-serif;fill:#fff}
+.leg{display:flex;flex-wrap:wrap;gap:4px 22px;padding:10px 20px 0;font-size:15px}.leg span{display:flex;align-items:center;gap:8px}.leg svg{width:38px}
+ol{list-style:none;margin:0;padding:6px 20px 40px}ol>li{position:relative;padding:0 0 30px 58px;scroll-margin-top:14px}
+ol>li::before{content:"";position:absolute;left:18px;top:6px;bottom:-6px;width:2px;background:#c9d8dc}ol>li:last-child::before{display:none}
+.n{position:absolute;left:0;top:0;width:38px;height:38px;border-radius:50%;background:#1d2a2c;color:#fff;font-weight:700;display:grid;place-items:center}
+h2{font:700 25px/1.25 Georgia,"Times New Roman",serif;margin:0;padding-top:3px}p{margin:8px 0 0}header p{margin:10px auto 0}.d{color:#52666b;font-size:16px;margin-top:2px}
+ul{margin:8px 0 0;padding-left:20px;list-style:disc}ul li{margin:3px 0}.f{list-style:none;padding:0}.f li{padding-left:26px;position:relative}.f li::before{content:"✓";position:absolute;left:2px;color:#1f7a8c;font-weight:700}.h{color:#52666b;font-size:16px}
+.tr h2{font-size:17px;font-weight:600;font-family:inherit;line-height:1.5;color:#52666b;padding:0}.tr::after{content:"";position:absolute;left:13px;top:8px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #8fa5ab}
+@media(min-width:900px){main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:44px;padding:32px 20px}.c{position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow:auto}.c>figure>svg{border-radius:10px;max-height:calc(100vh - 110px);width:auto;max-width:100%}ol{padding:0 0 40px}.leg,figcaption{padding-left:0}}
+@media print{.c{position:static;max-height:none}ol>li{break-inside:avoid}header{color:#1d2a2c;background:none}}
+</style></head><body>
+<header><h1>${t}</h1>${dates ? `<p>${esc(dates)}</p>` : ''}</header>
+<main>${c ? `<div class="c"><figure>${c.svg}<div class="leg">${modes.map(k => `<span><svg viewBox="0 0 38 6"><path d="M2 3H36" stroke="${MODES_P[k][1]}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${{ terre: '', bateau: '1 6', vol: '8 6' }[k]}"/></svg>${MODES_P[k][0]}</span>`).join('')}</div></figure>${zooms}</div>` : ''}
+<ol>
+${corps}
+</ol></main></body></html>`;
+  return { html, vides: L.filter(e => !e.transit && !phrases(e.quoi).length && !(e.activites || []).some(a => a.fait)).map(e => nomCourt(e.nom)), nonFaites: L.reduce((n, e) => n + (e.activites || []).filter(a => !a.fait).length, 0) };
+}
+let pagePrete = null;
+async function fichePartage() {   // aperçu, puis envoi : le fichier est déjà prêt quand on touche Partager
+  const v = S.voyages.get(S.cur); if (!S.etapes.length) return toast('Aucune étape à partager');
+  toast('Préparation de la page…'); const p = await pageVoyage(v, S.etapes); if (S.cur !== v.id) return;
+  pagePrete = new File([p.html], slug(titreNet(v.titre)) + '-voyage.html', { type: 'text/html' });
+  const partage = !BUREAU && navigator.canShare?.({ files: [pagePrete] }), avis = [p.vides.length && `Sans texte ni activité faite : ${p.vides.join(', ')}.`, p.nonFaites && `${pl(p.nonFaites, 'activité')} non cochée${p.nonFaites > 1 ? 's' : ''} « fait », donc absente${p.nonFaites > 1 ? 's' : ''}.`].filter(Boolean);
+  fiche('Page à partager', `${avis.length ? `<p class="alerte" style="margin:0">${avis.map(esc).join('<br>')}</p>` : ''}<iframe id="apercu-p" sandbox title="Aperçu de la page"></iframe>
+    <div class="btns"><button type="button" data-a="page-enregistrer" ${partage ? '' : 'class="pri"'}>Enregistrer le fichier</button>${partage ? '<button type="button" class="pri" data-a="page-partager">Partager</button>' : ''}</div>`);
+  $('#apercu-p').srcdoc = p.html;
+}
+async function envoyerPage(a) {
+  if (a === 'page-partager') { try { await navigator.share({ files: [pagePrete], title: pagePrete.name }); return; } catch (e) { if (e?.name === 'AbortError') return; noterErreur('partage', e); } }
+  if (await telecharger(pagePrete.name, BUREAU ? await pagePrete.text() : pagePrete)) toast('Page enregistrée');
 }
 
 /* ---------- données ---------- */
@@ -2677,6 +2778,8 @@ document.addEventListener('click', async ev => {
   else if (a === 'vue-itin') { if (S.vueItin !== b.dataset.v) { S.vueItin = b.dataset.v; S.montrerJour = true; scrollTo(0, 0); rendre(); } }
   else if (a === 'menu-voyage') menuVoyage();
   else if (/^(note|photo|cv-|convertir)/.test(a)) actionLot3(a, b, id);
+  else if (a === 'page-apercu') fichePartage();
+  else if (a === 'page-partager' || a === 'page-enregistrer') envoyerPage(a);
   else if (a === 'urgence') ficheUrgence();
   else if (a === 'contacts') ficheContacts();
   else if (a === 'contact') dlgContact(id, b.dataset.type, b.dataset.retour);

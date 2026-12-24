@@ -4,9 +4,9 @@
      et chacun est comparé à son empreinte. Une page d'erreur, un fichier coupé ou la page d'accueil d'un wifi ne passent donc pas.
    - Quand tout y est, elle remplace l'ancienne d'un coup et s'affiche à l'ouverture suivante. S'il manque un fichier, l'ancienne reste en place.
    VERSION et FICHIERS sont écrits par tests/version.py : ne pas les modifier à la main. */
-const VERSION = '0.12.0-22c5573e';
+const VERSION = '0.13.0-b3f0b056';
 const FICHIERS = {
-  'index.html': 'c70d9b7cf28daa92f57707358ca1d7104a742218bfc446903c19caf704695407',
+  'index.html': 'ef27a6c2f9eb265b3e1f61f39b008b50e7a8ff18def6671c7113c67c4a8fd7db',
   'local-db.js': '3184f9a928bc3cbe20734f75d7dc6c1610dfaf2729200a186a67443434790bf1',
   'leaflet.js': 'db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a',
   'leaflet.css': 'a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6',

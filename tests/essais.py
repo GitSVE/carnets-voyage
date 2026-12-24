@@ -462,6 +462,20 @@ def _(nav, base):
     pg.click('[data-a=cv-montants]'); pg.fill('[name=plus]', '350'); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#cv-table')).to_contain_text('5,00'); pg.click('.tete-f button'); assert pg.evaluate('document.documentElement.scrollWidth') <= 390
     taux[0] = 1; t.menu('dep-regles'); pg.fill('[name=devise]', 'USD'); expect(pg.locator('[name=taux]')).to_have_value('1,16'); pg.click('dialog button[value=annuler]'); t.copie_prete(); t.cx.set_offline(True); pg.goto(base + '?action=convertir'); expect(pg.locator('#cv-taux')).to_contain_text('70,00'); return t
 
+@essai('Page à partager : contenu choisi, rien de privé, hors ligne, sans script (v0.13.0)')
+def _(nav, base):
+    import datetime
+    d = datetime.date.today() - datetime.timedelta(days=3); v = voyage(depart=d.isoformat(), contacts=[dict(id='c', type='guide', nom='GUIDEPRIVE', tel='+33 1')]); t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(v)
+    t.ouvrir(); etapes = [e for e in t.base_locale() if '/etapes/' in e]
+    pg.evaluate("""async () => { const db = await claude.use('db'), c = 'voyages/' + location.hash.slice(3) + '/etapes', s = await db.collection(c).orderBy('ordre').get(), i = s.docs.map(d => d.id);
+      await db.doc(c + '/' + i[0]).update({ quoi: 'Repos · 3 : <b>marché</b>', hebergement: 'Hotel Bleu, 12 RUEPRIVEE', notes: { j0: 'CODEPRIVE' }, jours: ['RECITPRIVE'], activites: [{ id: 'a', nom: 'Temple', j: 0, fait: true }, { id: 'b', nom: 'PASFAITE', j: 0, fait: false }] }); }""")
+    t.cx.set_offline(True); t.menu('page-apercu'); expect(pg.locator('.alerte')).to_contain_text('non cochée')
+    with pg.expect_download() as x: pg.click('[data-a=page-enregistrer]')
+    f = TMP / 'page.html'; x.value.save_as(f); h = f.read_text()
+    for mot in ('Le 3 : &lt;b&gt;marché', 'Hébergement : Hotel Bleu<', 'Temple', '<svg'): assert mot in h, mot
+    for mot in ('PRIVE', 'PASFAITE', '<script', 'http://', 'https://'): assert mot not in h, mot
+    assert x.value.suggested_filename.endswith('-voyage.html'); p = t.cx.new_page(); p.goto(f.as_uri()); assert p.evaluate('document.documentElement.scrollWidth <= innerWidth'); n = p.locator('ol > li').count(); assert 0 < n < len(etapes), f'étapes à venir non écartées : {n} sur {len(etapes)}'; p.close(); return t
+
 
 # ---------- lancement ----------
 def main():
