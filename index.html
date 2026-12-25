@@ -181,18 +181,6 @@ ul.faites li::before{content:'✓ ';color:var(--ok)}
 </style>
 
 <style>
-.jour{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;display:grid;gap:10px}
-.jour h3{margin:0;font-size:18px}
-.jour textarea{min-height:56px}
-.jour .jours{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:10px}
-.jour.tr h3{color:var(--muted)}
-details.jour{display:block}
-.jour summary{list-style:none;cursor:pointer;display:grid;gap:2px}
-.jour summary::-webkit-details-marker{display:none}
-.jour summary h3::before{content:'▸ ';color:var(--muted)}
-.jour[open] summary h3::before{content:'▾ '}
-.jour .rempli{font-size:13px;color:var(--muted)}
-.jour .corps{display:grid;gap:10px;margin-top:10px}
 .lecture .heb{margin:8px 0}.lecture .jl{margin-top:10px}.lecture .jl p{margin:2px 0 6px}
 .lecture{max-width:760px}
 .lecture article{margin-bottom:36px}
@@ -300,6 +288,15 @@ li.et .acts{grid-column:1/-1;margin:6px 0 2px;cursor:default}
 .acts li .nom{flex:1;min-height:36px;padding:0 4px;border:0;background:none;text-align:left;font-size:15px}
 .acts li.ok .nom{color:var(--muted);text-decoration:line-through}
 .acts .tire{height:36px}
+li.et .plus{min-width:44px;text-align:right}li.et .plus i{font-style:normal;font-size:17px;line-height:1;margin-left:6px}
+.acts .jx{border-top:1px solid var(--line);padding:3px 0}
+.acts .jr{display:flex;align-items:center;gap:2px;margin:0;min-height:34px}.acts .jr span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acts .ajout{margin:0;min-height:34px;padding:0 7px;border:0;background:none;color:var(--accent);font-size:13px;white-space:nowrap}.acts .hb .ajout{padding-left:0}
+.acts .txt{display:block;width:100%;min-height:34px;padding:5px 0;border:0;background:none;text-align:left;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.acts textarea{min-height:56px;margin:2px 0 6px;resize:none;overflow:hidden}
+.pos-act{display:flex;align-items:center;gap:4px;min-height:36px;font-size:14px;color:var(--muted)}
+.duo{display:flex;gap:8px}.duo button{flex:1;padding:0 6px;font-size:15px;white-space:nowrap}
+#act-geo{font-size:13px;margin:6px 0 0}#act-geo:empty{display:none}
 /* dépenses */
 .bilan-dep{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;background:var(--paper);border:1px solid var(--accent);border-radius:8px;padding:8px 12px;font-size:15px}
 .bilan-dep>b{font-size:20px}
@@ -332,12 +329,7 @@ fieldset.choix legend{padding:0;margin-bottom:4px;font-size:14px;color:var(--mut
 /* carnet */
 .outils{position:sticky;top:50px;z-index:880;background:var(--bg);display:flex;align-items:center;gap:4px;min-height:42px;margin-bottom:6px}
 .outils{justify-content:flex-end}
-.outils button:not(.ico){min-height:36px;margin-right:auto}
-details.jour{padding:0;margin-bottom:6px;scroll-margin-top:98px}
-details.jour summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;white-space:nowrap}
-details.jour summary h3{font-size:16px;flex:1;overflow:hidden;text-overflow:ellipsis}
-details.jour .corps{margin:0;padding:4px 12px 12px}
-.coche{color:var(--ok);font-weight:700;width:16px;text-align:center;flex:none}
+.outils b{margin-right:auto;font-size:18px}
 /* bilan */
 .voy{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
 .kpis.voy div{padding:8px 12px;align-content:start;line-height:1.3}.kpis.voy b{font-size:22px}.kpis.voy .dates-v{grid-column:1/-1}
@@ -438,7 +430,7 @@ function toast(msg) {   // message bref, toujours devant ; en haut quand une fen
 }
 
 /* journal des dernières erreurs, joint à la sauvegarde pour le diagnostic */
-const VERSION_APPLI = '0.14.1';
+const VERSION_APPLI = '0.15.0';
 const lireErreurs = () => { try { const l = JSON.parse(localStorage.getItem('carnets-erreurs')); return Array.isArray(l) ? l : []; } catch (e) { return null; } };
 const erreurs = lireErreurs() || [];
 function noterErreur(ou, e) {
@@ -520,10 +512,7 @@ const IC = {
   bilan: svg('<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>'),
   carte: svg('<path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/>'),
   liste: svg('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
-  lire: svg('<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/>'),
   ecrire: svg('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/>'),
-  deplier: svg('<path d="M7 9l5-5 5 5M7 15l5 5 5-5"/>'),
-  plier: svg('<path d="M7 4l5 5 5-5M7 20l5-5 5 5"/>'),
   tire: svg('<circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/>'),
 };
 /* titre affiché sans dates de voyage écrites à la fin, ex. « Pérou (3/5 – 28/5/2026) » : elles se lisent dans le Bilan ; le titre enregistré ne change pas */
@@ -565,7 +554,7 @@ const S = { voyages: new Map(), etapes: [], cur: null, onglet: 'itin', vue: 'ree
 let cartePrete = null, unsubEtapes = null, unsubDocs = null, carte = null, couches = null, placer = null, pts = {};
 
 /* ---------- rendu ---------- */
-function occupe() { if (tri) return true; const a = document.activeElement; return a && app.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|file|button)$/.test(a.type))); }
+function occupe() { if (tri || appui) return true; const a = document.activeElement; return a && app.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|file|button)$/.test(a.type))); }
 let enAttente = false;
 function rendre() {
   if (S.panne) return rendrePanne();
@@ -576,8 +565,12 @@ function rendre() {
   quitterVoyage();
   rendreAccueil();
 }
+let appui = false;   // redessiner entre l'appui et le clic ferait disparaître le bouton visé : on attend la fin du geste
+const finAppui = () => { appui = false; if (enAttente && !occupe()) rendre(); };
+addEventListener('pointerdown', () => { appui = true; }, true); addEventListener('click', () => { appui = false; }, true);
+for (const n of ['pointerup', 'pointercancel', 'blur']) addEventListener(n, () => setTimeout(finAppui, 80), true);
 app.addEventListener('focusout', () => setTimeout(() => { if (enAttente && !occupe()) rendre(); }, 50));
-addEventListener('hashchange', () => { if (dlg.open) dlg.close(); if (occupe()) document.activeElement.blur(); S.onglet = 'itin'; S.vue = 'reel'; S.lecture = false; S.sel = null; S.vueItin = null; S.montrerJour = true; scrollTo(0, 0); rendre(); });
+addEventListener('hashchange', () => { if (dlg.open) dlg.close(); if (occupe()) document.activeElement.blur(); S.onglet = 'itin'; S.vue = 'reel'; S.lecture = false; S.sel = null; S.vueItin = null; S.montrerJour = true; S.ouvPour = null; scrollTo(0, 0); rendre(); });
 
 function rendrePanne() {   // données illisibles : ne pas laisser croire que les voyages ont disparu, ni saisir dans le vide
   app.dataset.vue = 'panne'; etat.textContent = 'Données inaccessibles';
@@ -628,7 +621,7 @@ function rendreVoyage(id) {
   if (app.dataset.vue !== cle) {
     app.dataset.vue = cle; app.dataset.mode = !BUREAU && avecCarte ? 'carte' : S.onglet;
     fermerCarte();
-    const onglets = [['itin', 'Itinéraire'], ['carnet', 'Carnet'], ['depenses', 'Dépenses'], ['docs', 'Documents'], ['bilan', 'Bilan']];
+    const onglets = [['itin', 'Itinéraire'], ['depenses', 'Dépenses'], ['docs', 'Documents'], ['bilan', 'Bilan']];
     app.innerHTML = `<div class="vhead" id="vhead"></div>
       <div class="tabs" role="tablist">${onglets.map(([o, lib]) => `<button role="tab" data-a="onglet" data-o="${o}" aria-selected="${S.onglet === o}">${IC[o]}${lib}</button>`).join('')}</div>
       ${itin ? `<div class="grid">
@@ -661,7 +654,7 @@ function majVoyage() {
 }
 function menuVoyage() {
   const v = S.voyages.get(S.cur);
-  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Modifier le nom du voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Page à partager', 'data-a="page-apercu"'], ['Exporter', 'data-a="exporter"'], ['Supprimer le voyage', 'data-a="suppr-voyage"', 'danger']]);
+  feuille(titreNet(v.titre), '', [['Urgence', 'data-a="urgence"', 'danger'], ['Contacts du voyage', 'data-a="contacts"'], jourActuel() && ['Notes du jour', 'data-a="notes-jour"'], jourActuel() && assets && ['Photo du jour', 'data-a="photo-jour"'], ['Convertisseur', 'data-a="convertir"'], ['Lire le carnet', 'data-a="lecture"'], ['Modifier le nom du voyage', 'data-a="modif-voyage"'], ['Réglages des dépenses', 'data-a="dep-regles"'], !BUREAU && ['Noms de régions sur la carte', 'data-a="regions"'], ['Page à partager', 'data-a="page-apercu"'], ['Exporter', 'data-a="exporter"'], ['Supprimer le voyage', 'data-a="suppr-voyage"', 'danger']]);
 }
 /* jour du voyage : rang depuis le départ (0 = premier jour), et étape où l'on dort ce soir-là */
 const durees = new Map();   // nuits de chaque voyage, lues dans ses étapes
@@ -679,9 +672,11 @@ function etapeDuJour(L, v) {
   return A.find(e => e.j0 <= d && d < e.j0 + (e.nuits || 0)) || (der && d === der.j0 + (der.nuits || 0) ? der : null);   // le dernier jour, on quitte la dernière étape
 }
 
+const deplier = id => { S.ouvPour = S.cur; S.ouvAct = new Set(id ? [id] : []); };   // une seule étape dépliée à la fois
 function majListe(L) {
   const box = $('#book'); if (!box) return;
   const v = S.voyages.get(S.cur), auj = etapeDuJour(L, v)?.id; let i = 0;
+  if (S.ouvPour !== S.cur && L.length) deplier(auj);   // à l'arrivée dans un voyage, seule l'étape du jour est dépliée
   box.innerHTML = `${BUREAU ? '<div class="bt"><b>Carnet d\'étapes</b><span class="rangee"><button data-a="regions">Régions</button><button data-a="encarts">Encarts</button><button class="pri" data-a="etape">+ Étape</button></span></div>' : ''}
   ${L.length ? '' : '<p class="vide" style="padding:14px;margin:0">Aucune étape. Ajoutez la première, puis placez-la sur la carte.</p>'}
   <ol>${L.map(e => {
@@ -689,17 +684,17 @@ function majListe(L) {
     return `<li class="et ${e.transit ? 'transit' : ''} ${e.statut === 'annule' ? 'annule' : ''} ${S.sel === e.id ? 'on' : ''} ${auj === e.id ? 'auj' : ''}" ${e.transit ? '' : `data-k="${esc(e.id)}"`} data-id="${esc(e.id)}" ${BUREAU ? '' : 'data-a="etape-menu"'} tabindex="0">
       <span class="num">${n}</span>
       <div><div class="l1"><b>${esc(e.nom)}</b>${auj === e.id ? '<span class="badge b-auj">Aujourd\'hui</span>' : ''}<span class="n">${e.nuits ? esc(pl(e.nuits, 'nuit')) : ''}</span></div>
-        <div class="l2"><span class="what">${esc([e.dates, e.arrivee && MODES[e.arrivee], e.quoi].filter(Boolean).join(' · '))}</span>${A.length || ouvert ? `<button type="button" class="plus" data-a="act-plier" data-id="${esc(e.id)}" aria-expanded="${ouvert}" aria-label="Activités">${ouvert ? '▾' : '▸'} ${A.filter(a => a.fait).length}/${A.length} ✓</button>` : ''}</div>
+        <div class="l2"><span class="what">${esc([e.dates, e.arrivee && MODES[e.arrivee], e.quoi].filter(Boolean).join(' · '))}</span>${`<button type="button" class="plus" data-a="act-plier" data-id="${esc(e.id)}" aria-expanded="${ouvert}" aria-label="Détail des jours">${A.length ? `${A.filter(a => a.fait).length}/${A.length} ✓` : ''}<i>${ouvert ? '▾' : '▸'}</i></button>`}</div>
         ${!e.transit && !Number.isFinite(e.lat) ? '<div class="ecart">Pas encore placée sur la carte</div>' : ''}</div>
       <span class="fin">${BUREAU ? `<button class="ico" data-a="etape-menu" data-id="${esc(e.id)}" aria-label="Menu de l'étape">${IC.menu}</button>` : ''}<button type="button" class="tire" data-a="tire" data-id="${esc(e.id)}" aria-label="Déplacer ${esc(e.nom)} (glisser, ou flèches du clavier)">${IC.tire}</button></span>
       ${ouvert ? blocActivites(e) : ''}</li>`; }).join('')}</ol>
   ${BUREAU ? '' : '<button class="pri fab" data-a="etape" aria-label="Ajouter une étape">+</button>'}`;
-  if (S.montrerJour && L.length) { S.montrerJour = false; if (!BUREAU) box.querySelector('li.auj')?.scrollIntoView({ block: 'center' }); }
+  if (S.montrerJour && L.length) { S.montrerJour = false; if (!BUREAU) box.querySelector('li.auj')?.scrollIntoView({ block: 'start' }); }
 }
 function menuEtape(id) {
-  const e = liste().find(x => x.id === id); if (!e) return; const i = `data-id="${esc(id)}"`, A = e.activites || [];
+  const e = liste().find(x => x.id === id); if (!e) return; const i = `data-id="${esc(id)}"`;
   feuille(e.nom, `<p class="s">${esc([e.dates, e.nuits ? pl(e.nuits, 'nuit') : '', e.arrivee && MODES[e.arrivee]].filter(Boolean).join(' · '))}${e.quoi ? '<br>' + esc(e.quoi).replace(/\n/g, '<br>') : ''}</p>`,
-    [['Notes et photos', 'data-a="notes-etape" ' + i], ["Modifier l'étape", 'data-a="etape" ' + i], !e.transit && Number.isFinite(e.lat) && ['Voir sur la carte', 'data-a="voir-carte" ' + i], A.length > 0 && [S.ouvAct.has(id) ? 'Masquer les activités' : `Voir les activités (${A.length})`, 'data-a="act-plier" ' + i], ['Ajouter une activité', 'data-a="act-ajout" ' + i]]);
+    [['Notes et photos', 'data-a="notes-etape" ' + i], ["Modifier l'étape", 'data-a="etape" ' + i], !e.transit && Number.isFinite(e.lat) && ['Voir sur la carte', 'data-a="voir-carte" ' + i], ['Ajouter une activité', 'data-a="act-ajout" ' + i]]);
 }
 function voirSurCarte(id) {
   if (!BUREAU && S.vueItin !== 'carte') { S.vueItin = 'carte'; scrollTo(0, 0); rendre(); }
@@ -1066,51 +1061,16 @@ function cartesCarnet(v) {   // une carte par étape ou transit, avec ses champs
     return { e, champs };
   });
 }
-/* pliage du carnet : à l'ouverture d'un voyage, seule l'étape du jour est dépliée */
-let plis = { v: null, ouverts: new Set(), defiler: false };
-function initPlis(v, cartes) {
-  if (plis.v === v.id) return;
-  plis = { v: v.id, ouverts: new Set(), defiler: false };
-  if (!v.depart) return;
-  const d = Math.round((jour(today(), 0) - jour(v.depart, 0)) / 864e5);
-  const dedans = ({ e }) => e.j0 !== undefined && d >= e.j0 && d < e.j0 + Math.max(1, e.nuits || 0);
-  const c = cartes.find(x => !x.e.transit && dedans(x)) || cartes.find(dedans);
-  if (c) { plis.ouverts.add(c.e.id); plis.defiler = true; }
-}
-const complet = (e, champs) => !!(e.hebergement || '').trim() && champs.every(c => c.val.trim());   // coche : hébergement et tous les jours remplis
-const toutOuvert = () => { const d = [...document.querySelectorAll('#carnet details.jour')]; return d.length > 0 && d.every(x => x.open); };
-function majPlier() { const b = $('#plier'); if (!b) return; const o = toutOuvert(), lib = o ? 'Tout replier' : 'Tout déplier'; b.dataset.a = o ? 'tout-plier' : 'tout-deplier'; b.innerHTML = o ? IC.plier : IC.deplier; b.title = lib; b.setAttribute('aria-label', lib); }
-function noteDuJour() {   // étape et champ du jour, ou null hors du voyage
-  const v = S.voyages.get(S.cur), e = etapeDuJour(liste(), v); if (!e) return null;
-  const r = rangDuJour(v) - e.j0; return { id: e.id, k: r < (e.nuits || 0) ? 'j' + r : 'd' };
-}
-function allerAujourdhui() {
-  const n = noteDuJour(); if (!n) return;
-  plis.ouverts.add(n.id); if (S.lecture) { S.lecture = false; rendre(); } else majCarnet();
-  const t = document.querySelector(`#carnet textarea[data-e="${CSS.escape(n.id)}"][data-k="${n.k}"]`); if (!t) return;
-  t.scrollIntoView({ block: 'center' }); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
-}
-document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset?.pli && plis.v === S.cur) { if (d.open) plis.ouverts.add(d.dataset.pli); else plis.ouverts.delete(d.dataset.pli); majPlier(); } }, true);
 function majCarnet() {
   const box = $('#carnet'); if (!box) return;
   const v = S.voyages.get(S.cur), cartes = cartesCarnet(v);
-  initPlis(v, cartes);
   const para = t => String(t).split(/\n{2,}/).filter(Boolean).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
-  if (S.lecture) {
-    box.innerHTML = `<div class="outils">${noteDuJour() ? '<button data-a="aujourdhui">Aujourd\'hui</button>' : ''}<button class="ico" data-a="lecture" title="Revenir à la saisie" aria-label="Revenir à la saisie">${IC.ecrire}</button></div>
+    box.innerHTML = `<div class="outils"><b>Carnet</b><button class="ico" data-a="lecture" title="Fermer la lecture" aria-label="Fermer la lecture">${IC.fermer}</button></div>
     <div class="lecture">${cartes.map(({ e, champs }) => {
       const pleins = champs.filter(c => c.val.trim() || c.faites.length);
       return `<article><h3>${esc(e.nom)}</h3><div class="dates">${esc(e.dates)} · ${esc(pl(e.nuits || 0, 'nuit'))}</div>
         ${e.hebergement ? `<p class="heb"><b>Hébergement</b> · ${esc(e.hebergement)}</p>` : ''}
         ${pleins.map(c => `<div class="jl"><div class="dates">${esc(c.lib)}</div>${listeFaites(c)}${para(c.val)}</div>`).join('') || (e.hebergement ? '' : '<p class="what">Rien de noté.</p>')}</article>`; }).join('') || '<p class="vide">Le carnet est vide.</p>'}</div>`;
-    return;
-  }
-  box.innerHTML = `<div class="outils">${noteDuJour() ? '<button data-a="aujourdhui">Aujourd\'hui</button>' : ''}<button class="ico" data-a="lecture" title="Vue lecture" aria-label="Vue lecture">${IC.lire}</button><button class="ico" id="plier" data-a="tout-deplier"></button></div>
-  ${cartes.map(({ e, champs }) => `<details class="jour ${e.transit ? 'tr' : ''}" data-pli="${esc(e.id)}" ${plis.ouverts.has(e.id) ? 'open' : ''}><summary><h3>${esc(e.nom)}</h3><span class="dates">${esc(e.dates)}</span><span class="coche">${complet(e, champs) ? '<span role="img" aria-label="Tout est rempli">✓</span>' : ''}</span></summary><div class="corps">
-    <label>Hébergement<textarea rows="2" data-e="${esc(e.id)}" data-k="h" placeholder="${e.transit ? 'Ex. bus de nuit, couchette' : 'Nom, adresse, impressions'}">${esc(e.hebergement || '')}</textarea></label>
-    <div class="jours">${champs.map(c => `<label>${esc(c.lib)}${listeFaites(c)}<textarea rows="2" data-e="${esc(e.id)}" data-k="${c.cle}" placeholder="Activités du jour">${esc(c.val)}</textarea></label>`).join('')}</div></div></details>`).join('') || '<p class="vide">Ajoutez des étapes dans l\'onglet Itinéraire.</p>'}`;
-  majPlier();
-  if (plis.defiler) { plis.defiler = false; box.querySelector('details[open]')?.scrollIntoView({ block: 'start' }); }
 }
 
 /* ---------- bilan ---------- */
@@ -1611,7 +1571,7 @@ function avecSaisie(e, champs) {   // champs de l'étape à changer pour y repor
   return maj;
 }
 function rafraichirChamps() {   // pendant une saisie, l'écran n'est pas redessiné : les textes enregistrés dans une autre fenêtre sont reportés champ par champ
-  document.querySelectorAll('#carnet textarea[data-e]').forEach(t => {
+  document.querySelectorAll('#book textarea[data-e]').forEach(t => {
     const { e: id, k } = t.dataset, e = S.etapes.find(x => x.id === id); if (!e || champsSaisis.has(id + '/' + k)) return;
     const val = lireChamp(e, k), ici = t === document.activeElement, p = t.selectionStart;
     if (t.value !== val) { t.value = val; if (ici) t.setSelectionRange(p, p); }
@@ -1948,9 +1908,22 @@ const listeFaites = c => c.faites?.length ? `<ul class="faites">${c.faites.map(n
 function blocActivites(e) {
   const A = e.activites || [], jours = joursEtape(e), connus = new Set(jours.map(x => x.i)), hors = A.filter(a => !connus.has(a.j));
   const ligne = a => { const i = `data-id="${esc(e.id)}" data-act="${esc(a.id)}"`; return `<li class="${a.fait ? 'ok' : ''}"><input type="checkbox" data-a="act-fait" ${i} aria-label="Fait : ${esc(a.nom)}" ${a.fait ? 'checked' : ''}><button type="button" class="nom" data-a="act-modif" ${i}>${esc(a.nom)}</button>${Number.isFinite(a.lat) ? '<span class="pos" title="Placée sur la carte">●</span>' : ''}<button type="button" class="tire" data-a="tire" ${i} aria-label="Déplacer ${esc(a.nom)}">${IC.tire}</button></li>`; };
-  const groupes = [...jours.map(x => ({ lib: x.lib, items: A.filter(a => a.j === x.i) })), ...[...new Set(hors.map(a => a.j))].map(j => ({ lib: `Jour ${j + 1} (hors dates actuelles)`, items: hors.filter(a => a.j === j) }))].filter(g => g.items.length);
-  return `<div class="acts">${groupes.map(g => `<div class="jr">${esc(g.lib)}</div><ul>${g.items.map(ligne).join('')}</ul>`).join('') || '<div class="jr">Aucune activité prévue.</div>'}
-    <button type="button" class="ajout" data-a="act-ajout" data-id="${esc(e.id)}">+ Activité</button></div>`;
+  const texte = (k, val, vide, nom) => val.trim() ? `<button type="button" class="txt" data-a="txt" data-id="${esc(e.id)}" data-k="${k}" aria-label="Modifier : ${esc(nom)}">${k === 'h' ? '<b>Hébergement</b> · ' : ''}${esc(val)}</button>` : `<button type="button" class="ajout" data-a="txt" data-id="${esc(e.id)}" data-k="${k}">${vide}</button>`;
+  const bloc = ({ i, lib, hors }) => {   // un jour : date, activités, texte
+    const k = !e.transit && i > 0 && i === (e.nuits || 0) ? 'd' : 'j' + i, val = lireChamp(e, k), t = texte(k, val, '+ Texte', 'texte, ' + lib), items = A.filter(a => a.j === i);
+    return `<section class="jx" data-j="${i}"><div class="jr"><span>${esc(lib)}</span>${hors ? '' : `<button type="button" class="ajout" data-a="act-ajout" data-id="${esc(e.id)}" data-j="${i}">+ Activité</button>${val.trim() ? '' : t}`}</div>${items.length ? `<ul>${items.map(ligne).join('')}</ul>` : ''}${val.trim() ? t : ''}</section>`;
+  };
+  (e.jours || []).forEach((t, i) => { if (t && !connus.has(i)) hors.push({ j: i }); });
+  const autres = [...new Set(hors.map(a => a.j))].sort((a, b) => a - b).map(i => ({ i, lib: `Jour ${i + 1} (hors dates actuelles)`, hors: true }));
+  return `<div class="acts"><div class="hb">${texte('h', e.hebergement || '', '+ Hébergement', 'hébergement')}</div>${[...jours, ...autres].map(bloc).join('')}</div>`;
+}
+function ecrireTexte(b) {   // le texte touché devient un champ, à la même place ; il est enregistré pendant la frappe (voir noterSaisie)
+  const { id, k } = b.dataset, e = liste().find(x => x.id === id); if (!e) return;
+  const t = document.createElement('textarea'), ligne = b.closest('.jr'), val = lireChamp(e, k);
+  Object.assign(t.dataset, { e: id, k }); t.value = val; t.rows = 2; t.placeholder = k === 'h' ? 'Nom, adresse, impressions' : 'Récit du jour'; t.setAttribute('aria-label', k === 'h' ? 'Hébergement' : 'Texte du jour');
+  if (ligne) { ligne.parentElement.append(t); b.remove(); } else b.replaceWith(t);
+  const ajuster = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }; t.addEventListener('input', ajuster); ajuster();
+  enAttente = true; t.focus({ preventScroll: true }); t.setSelectionRange(val.length, val.length); t.scrollIntoView({ block: 'nearest' });   // en quittant le champ, la liste est redessinée
 }
 async function majActivite(eid, aid, f) {
   await ecrire(() => modifier(cheE(S.cur, eid), e => ({ activites: (e.activites || []).map(a => a.id === aid ? f(a) : a).filter(Boolean) })));
@@ -1964,10 +1937,10 @@ async function placerActivite(eid, aid, j) {   // rang j parmi les activités du
   }));
 }
 let brouillonAct = null, resGeo = [];
-function dlgActivite(eid, aid, reprise) {
+function dlgActivite(eid, aid, reprise, j = 0) {
   const e = liste().find(x => x.id === eid); if (!e) return;
   const n = !aid;
-  const a = reprise || (n ? { id: rid(), nom: '', j: joursEtape(e)[0].i, fait: false, lat: null, lon: null } : { ...(e.activites || []).find(x => x.id === aid) });
+  const a = reprise || (n ? { id: rid(), nom: '', j, fait: false, lat: null, lon: null } : { ...(e.activites || []).find(x => x.id === aid) });
   if (!a.id) return;
   const jours = joursEtape(e); if (!jours.some(x => x.i === a.j)) jours.push({ i: a.j, lib: 'Jour ' + (a.j + 1) + ' (hors dates actuelles)' });
   const pos = Number.isFinite(a.lat) ? `Placée : ${a.lat.toFixed(4)}, ${a.lon.toFixed(4)}` : 'Pas de position (pas de repère sur la carte)';
@@ -1975,9 +1948,9 @@ function dlgActivite(eid, aid, reprise) {
     <label>Nom<input name="nom" required value="${esc(a.nom)}" placeholder="Plage, visite, excursion…"></label>
     <label>Jour<select name="j">${jours.map(x => `<option value="${x.i}" ${x.i === a.j ? 'selected' : ''}>${esc(x.lib)}</option>`).join('')}</select></label>
     <label class="chk"><input type="checkbox" name="fait" ${a.fait ? 'checked' : ''}> Fait</label>
-    <div><div style="font-size:14px;color:var(--muted)" id="act-pos">${esc(pos)}</div>
-      <div class="rangee" style="margin-top:6px">${sample ? `<button value="chercher" formnovalidate>Chercher le lieu${sample.json ? ' avec Claude' : ''}</button>` : ''}<button value="placer" formnovalidate>Placer sur la carte</button>${Number.isFinite(a.lat) ? '<button value="sans-pos" formnovalidate>Retirer la position</button>' : ''}</div>
-      <p class="vide" id="act-geo" style="font-size:13px;margin:6px 0 0">${sample ? 'La recherche par nom demande du réseau ; sinon, placez l\'activité sur la carte.' : ''}</p>${sample && !sample.json ? OSM : ''}<div class="resgeo" id="act-res"></div></div>
+    <div><div class="pos-act"><span id="act-pos">${esc(pos)}</span>${Number.isFinite(a.lat) ? `<button value="sans-pos" formnovalidate class="ico" aria-label="Retirer la position" title="Retirer la position">${IC.fermer}</button>` : ''}</div>
+      <div class="duo">${sample ? '<button value="chercher" formnovalidate>Chercher le lieu</button>' : ''}<button value="placer" formnovalidate>Placer sur la carte</button></div>
+      <p class="vide" id="act-geo"></p>${sample && !sample.json ? OSM : ''}<div class="resgeo" id="act-res"></div></div>
     <div class="btns">${n ? '' : '<button value="suppr" class="danger gauche" formnovalidate>Supprimer</button>'}<button value="annuler" formnovalidate>Annuler</button><button value="ok" class="pri">Enregistrer</button></div>`,
   async (b, f) => {
     const lu = { ...a, nom: (f.get('nom') || '').trim(), j: Number(f.get('j')), fait: f.get('fait') === 'on' };
@@ -1987,7 +1960,7 @@ function dlgActivite(eid, aid, reprise) {
     if (b && b.startsWith('res-')) { const r = resGeo[Number(b.slice(4))]; if (r) dlgActivite(eid, aid, { ...lu, lat: +r.lat.toFixed(5), lon: +r.lon.toFixed(5) }); return false; }
     if (b === 'suppr') { dlg.close(); if (await confirmer(`Supprimer l'activité « ${a.nom} » ?`)) await majActivite(eid, a.id, () => null); return false; }
     if (!lu.nom) return false;
-    S.ouvAct.add(eid);
+    deplier(eid);
     await ecrire(() => modifier(cheE(S.cur, eid), x => ({ activites: poserDans(x.activites, lu) })), n ? 'Activité ajoutée' : 'Activité enregistrée');
   });
 }
@@ -2837,7 +2810,6 @@ document.addEventListener('click', async ev => {
   else if (a === 'etape-menu') menuEtape(id);
   else if (a === 'voir-carte') voirSurCarte(id);
   else if (a === 'filtre') { const t = b.dataset.t, x = t === 'payeur' ? Number(b.dataset.v) : b.dataset.v; S.filtre[t] = S.filtre[t] === x ? null : x; majDepenses(); }
-  else if (a === 'aujourdhui') allerAujourdhui();
   else if (a === 'doc-menu') menuDoc(id);
   else if (a === 'modif-voyage') dlgVoyage(S.voyages.get(S.cur));
   else if (a === 'exporter') dlgExport();
@@ -2845,11 +2817,9 @@ document.addEventListener('click', async ev => {
   else if (a === 'regions') dlgRegions();
   else if (a === 'etape') { ev.stopPropagation(); dlgEtape(id && S.etapes.find(e => e.id === id)); }
   else if (a === 'annuler-placement') finirPlacement(null);
-  else if (a === 'lecture') { S.lecture = !S.lecture; rendre(); }
+  else if (a === 'lecture') { S.lecture = S.onglet !== 'carnet'; S.onglet = S.lecture ? 'carnet' : 'itin'; S.montrerJour = true; scrollTo(0, 0); rendre(); }
   else if (a === 'dep-regles') dlgRegles();
   else if (a === 'depense') dlgDepense(id);
-  else if (a === 'tout-deplier') { cartesCarnet(S.voyages.get(S.cur)).forEach(({ e }) => plis.ouverts.add(e.id)); majCarnet(); }
-  else if (a === 'tout-plier') { plis.ouverts.clear(); majCarnet(); }
   else if (a === 'sauver') sauvegarder();
   else if (a === 'journal') dlgJournal();
   else if (a === 'recharger') location.reload();
@@ -2858,8 +2828,12 @@ document.addEventListener('click', async ev => {
   else if (a === 'mep-annuler') finirMep(false);
   else if (a === 'mep-zone-ok') finirZone(true);
   else if (a === 'mep-zone-annuler') finirZone(false);
-  else if (a === 'act-plier') { ev.stopPropagation(); S.ouvAct.has(id) ? S.ouvAct.delete(id) : S.ouvAct.add(id); majListe(liste()); }
-  else if (a === 'act-ajout') { ev.stopPropagation(); dlgActivite(id); }
+  else if (a === 'act-plier') {   // la ligne touchée reste sous le doigt quand une étape plus haut se replie
+    ev.stopPropagation(); const ou = () => document.querySelector(`#book li.et[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top || 0, y = ou();
+    deplier(S.ouvAct.has(id) ? null : id); majListe(liste()); scrollBy(0, ou() - y);
+  }
+  else if (a === 'txt') ecrireTexte(b);
+  else if (a === 'act-ajout') { ev.stopPropagation(); dlgActivite(id, null, null, Number(b.dataset.j) || 0); }
   else if (a === 'act-modif') { ev.stopPropagation(); dlgActivite(id, b.dataset.act); }
   else if (a === 'act-fait') { ev.stopPropagation(); majActivite(id, b.dataset.act, x => ({ ...x, fait: b.checked })); }
   else if (a === 'doc-ouvrir') ouvrirDoc(id);

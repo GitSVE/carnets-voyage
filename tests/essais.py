@@ -72,6 +72,10 @@ class Tel:
     def etape(self, nom): self.vue('liste'); return self.pg.locator('li.et', has_text=nom)
     def modifier(self, nom): self.etape(nom).locator('.num').first.click(); self.pg.click('dialog.feuille [data-a=etape]')
     def menu(self, action, pg=None): pg = pg or self.pg; pg.click('[data-a=menu-voyage]'); pg.click(f'dialog.feuille [data-a={action}]')
+    def champ(self, etape, k, pg=None):   # texte d'un jour (j0, j1…, d) ou hébergement (h) : déplie l'étape, touche le texte, rend le champ
+        pg = pg or self.pg; li = pg.locator(f'li.et[data-id={etape}]'); li.wait_for()
+        if not li.locator('.acts').count(): li.locator('.plus').click()
+        li.locator(f'[data-a=txt][data-k={k}]').click(); t = li.locator(f'textarea[data-k={k}]'); expect(t).to_be_focused(); return t
     def nouvelle_etape(self): self.vue('liste'); self.pg.click('button[data-a=etape].pri')
     def base_locale(self, magasin='docs'):
         return self.pg.evaluate("""m => new Promise((res, rej) => { const r = indexedDB.open('carnets-voyage'); r.onerror = () => rej(r.error); r.onsuccess = () => {
@@ -138,9 +142,9 @@ def _(nav, base):
 
 @essai('Le carnet s\'enregistre pendant la frappe et avec le bouton Retour (v0.9.1, v0.9.2)')
 def _(nav, base):
-    t = Tel(nav, base); pg = t.pg; t.onglet('carnet'); pg.click('[data-a=tout-deplier]')
-    pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Marché de Ballarò'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Marché de Ballarò'], 'texte non enregistré pendant la frappe')
-    pg.locator('textarea[data-e=e4][data-k=j0]').press_sequentially('Plage'); pg.go_back(); expect(pg.locator('h1')).to_have_text('Mes voyages'); attendre(lambda: t.lu('/etapes/e4')['jours'] == ['Plage'], 'texte perdu avec le bouton Retour')
+    t = Tel(nav, base); pg = t.pg
+    t.champ('e3', 'j0').press_sequentially('Marché de Ballarò'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Marché de Ballarò'], 'texte non enregistré pendant la frappe')
+    t.champ('e4', 'j0').press_sequentially('Plage'); pg.go_back(); expect(pg.locator('h1')).to_have_text('Mes voyages'); attendre(lambda: t.lu('/etapes/e4')['jours'] == ['Plage'], 'texte perdu avec le bouton Retour')
     return t
 
 @essai('La touche Entrée enregistre dans toutes les fenêtres (v0.9.2)')
@@ -221,15 +225,15 @@ def _(nav, base):
     t = Tel(nav, base); A = t.pg; t.onglet('depenses'); A.click('button[data-a=depense].pri'); A.fill('dialog [name=montant]', '1')
     B = t.cx.new_page(); B.set_default_timeout(15000); B.goto(base + '#v-essai'); t.depense(2, B); A.bring_to_front(); A.click('dialog button.pri[value=ok]'); expect(t.fenetre()).to_have_count(0); t.depense(3)
     assert t.montants() == [1, 2, 3, 600], f'dépenses perdues : {t.montants()}'; expect(B.locator('ul.deps li')).to_have_count(4)
-    for pg in (A, B): pg.click('[data-o=carnet]'); pg.click('[data-a=tout-deplier]')
-    A.locator('textarea[data-e=e3][data-k=j0]').fill('Vu par A'); B.locator('textarea[data-e=e3][data-k=j1]').fill('Vu par B'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Vu par A', 'Vu par B'], 'un texte du carnet a été effacé')
-    expect(A.locator('textarea[data-e=e3][data-k=j1]')).to_have_value('Vu par B')
+    for pg in (A, B): pg.click('[data-o=itin]'); t.vue('liste', pg)
+    t.champ('e3', 'j0', A).fill('Vu par A'); t.champ('e3', 'j1', B).fill('Vu par B'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Vu par A', 'Vu par B'], 'un texte du carnet a été effacé')
+    A.locator('#vhead h1').click(); expect(A.locator('.jx[data-j="1"] .txt')).to_have_text('Vu par B')
     t.menu('suppr-voyage', B); B.click('dialog button[value=oui]'); expect(A.locator('h1')).to_have_text('Mes voyages'); expect(A.locator('#toast')).to_contain_text('autre fenêtre')
     return t
 
 @essai('Texte tapé juste avant de fermer ou de recharger la page (v0.9.3)')
 def _(nav, base):
-    t = Tel(nav, base); pg = t.pg; t.onglet('carnet'); pg.click('[data-a=tout-deplier]'); pg.locator('textarea[data-e=e3][data-k=j0]').press_sequentially('Dernier mot'); pg.reload(); pg.locator('#vhead').wait_for()
+    t = Tel(nav, base); pg = t.pg; t.champ('e3', 'j0').press_sequentially('Dernier mot'); pg.reload(); pg.locator('#vhead').wait_for()
     attendre(lambda: t.lu('/etapes/e3')['jours'] == ['Dernier mot'], 'texte perdu'); assert not pg.evaluate("Object.keys(localStorage).filter(k => k.startsWith('carnets-saisie')).length"), 'texte repris mais pas rangé'
     return t
 
@@ -254,7 +258,8 @@ def _(nav, base):
     t = Tel(nav, base, donnees=False); pg = t.pg; f = TMP / 'abime.json'; f.write_text(json.dumps(dict(app='carnets-de-voyage', version=2, voyages=[v, None]))); t.accueil(); pg.set_input_files('#restaurer', str(f))
     for x in ('1 voyage illisible', '1 étape', '2 dépenses', '1 document'): expect(t.fenetre()).to_contain_text(x)
     pg.click('dialog button.pri[value=ok]'); expect(pg.locator('#toast')).to_have_text('1 voyage restauré'); pg.reload(); t.ouvrir(); expect(pg.locator('li.et')).to_have_count(7); assert t.lu('/etapes/e3')['lat'] == 38.1112 and t.lu('/etapes/e1')['nuits'] == 2, 'valeurs non corrigées'
-    for o in ('carnet', 'depenses', 'docs', 'bilan', 'itin'): t.onglet(o)
+    t.menu('lecture'); expect(pg.locator('.lecture article')).to_have_count(7)
+    for o in ('depenses', 'docs', 'bilan', 'itin'): t.onglet(o)
     t.carte(); return t
 
 def nouvelle(numero='99.0.0', **ajouts):   # la prochaine version : un dossier à part, avec d'autres fichiers modifiés au besoin
@@ -403,12 +408,12 @@ def _(nav, base):
     x = max(t.lu('')['depenses'], key=lambda d: d['cree']); assert (x['montant'], x['devise'], x['cat'], x['payeur']) == (1450.5, 'EUR', 'Transport', 1), x
     t.onglet('docs'); pg.fill('#doc-q', 'hotel reser'); expect(pg.locator('.docs li:visible')).to_have_count(1); pg.fill('#doc-q', 'zzz'); expect(pg.locator('#doc-rien')).to_be_visible(); return t
 
-@essai('Étape du jour, coche du carnet, dates seulement dans le Bilan, placement et retour à la liste (v0.10.0)')
+@essai('Étape du jour, dates seulement dans le Bilan, placement et retour à la liste (v0.10.0)')
 def _(nav, base):
     import datetime
     d = datetime.date.today() - datetime.timedelta(days=4); f = lambda x: f'{x.day}/{x.month}'; v = voyage(depart=d.isoformat(), titre='Italie (3/5 – 28/5/2026)'); v['etapes'][0].update(hebergement='Hôtel', jours=['a', 'b'], depart='c')
     t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(v); expect(pg.locator('a.card b')).to_have_text('Italie'); t.ouvrir(); expect(pg.locator('li.auj b')).to_have_text('Palerme'); expect(pg.locator('h1')).to_have_text('Italie')
-    t.onglet('carnet'); expect(pg.locator('.coche span')).to_have_count(1); pg.click('[data-a=aujourdhui]'); assert pg.evaluate('[document.activeElement.dataset.e, document.activeElement.dataset.k]') == ['e3', 'j1']
+    expect(pg.locator('li.et:has(.acts) b').first).to_have_text('Palerme'); t.champ('e3', 'j1')
     pg.keyboard.type('Ici'); t.onglet('bilan'); attendre(lambda: t.lu('/etapes/e3')['jours'] == ['', 'Ici'], 'note du jour perdue'); expect(pg.locator('.dates-v')).to_contain_text(f(d)); assert t.lu('')['titre'] == 'Italie (3/5 – 28/5/2026)', 'titre enregistré modifié'
     t.onglet('itin'); t.modifier('Catane'); pg.click('dialog button[value=placer]'); pg.locator('#carte').click(position=dict(x=150, y=300)); expect(t.fenetre()).to_contain_text('Modifier l\'étape'); expect(pg.locator('[data-v=liste]')).to_have_attribute('aria-pressed', 'true'); pg.click('dialog button[value=annuler]')
     t.etape('Lipari').locator('.num').click(); pg.click('dialog.feuille [data-a=voir-carte]'); t.carte(); return t
@@ -421,6 +426,16 @@ def _(nav, base):
     noms = pg.evaluate("() => [...document.querySelectorAll('.flot .lbl')].filter(e => getComputedStyle(e).visibility !== 'hidden').map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [e.textContent, r.left, r.right, r.top + 3, r.bottom - 3]; })")
     assert len(noms) == 4 and not any('· 2' in x[0].replace('\xa0', ' ')[4:] for x in noms), noms
     genes = [(a[0], b[0]) for i, a in enumerate(noms) for b in noms[i + 1:] if min(a[2], b[2]) - max(a[1], b[1]) > 1 and min(a[4], b[4]) - max(a[3], b[3]) > 1]; assert not genes, f'noms superposés : {genes}'
+    return t
+
+@essai('Étape dépliée : flèche toujours là, une seule à la fois, jours complets, lecture, fenêtre d\'activité (v0.15.0)')
+def _(nav, base):
+    v = voyage(); v['etapes'][2]['jours'] = ['', '', '', 'Ancien jour']; t = Tel(nav, base, donnees=False); pg = t.pg; t.restaurer(v); t.ouvrir(); expect(pg.locator('.acts')).to_have_count(0); expect(pg.locator('.plus')).to_have_count(8); expect(pg.locator('[data-o=carnet]')).to_have_count(0)
+    t.etape('Lipari').locator('.plus').click(); t.etape('Palerme').locator('.plus').click(); expect(pg.locator('.acts')).to_have_count(1); expect(pg.locator('.jx')).to_have_count(4); expect(pg.locator('.jx').last).to_contain_text('Ancien jour')
+    t.champ('e3', 'h').fill('Hôtel'); t.champ('e3', 'd').fill('Bus à 8 h'); pg.locator('.jx[data-j="1"] [data-a=act-ajout]').click()   # quitter un texte en touchant un bouton : le bouton répond et le texte reste
+    expect(pg.locator('dialog [name=j]')).to_have_value('1'); expect(t.fenetre()).to_contain_text('© OpenStreetMap'); expect(t.fenetre()).not_to_contain_text('demande du réseau'); hauts = pg.locator('.duo button').evaluate_all('l => l.map(b => b.offsetTop)'); assert len(hauts) == 2 and hauts[0] == hauts[1], hauts
+    pg.fill('dialog [name=nom]', 'Musée'); pg.click('dialog button.pri[value=ok]'); expect(pg.locator('.jx[data-j="1"]')).to_contain_text('Musée'); e = t.lu('/etapes/e3'); assert (e['hebergement'], e['depart'], e['activites'][0]['j'], e['jours'][3]) == ('Hôtel', 'Bus à 8 h', 1, 'Ancien jour'), e
+    t.menu('lecture'); expect(pg.locator('.lecture')).to_contain_text('Bus à 8 h'); pg.click('#carnet [data-a=lecture]'); expect(pg.locator('#book')).to_be_visible(); assert pg.evaluate('document.documentElement.scrollWidth') <= 390 and not t.erreurs, t.erreurs
     return t
 
 @essai('Urgence et contacts : saisie, appel, WhatsApp, sauvegarde, hors ligne (v0.11.0)')
